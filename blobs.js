@@ -77,6 +77,25 @@
     return outside;
   }
 
+  /**
+   * Abgedunkelte Hintergrundfarbe (Schatten auf farbigem Grund, z. B. Lila auf Magenta):
+   * Pixel ≈ k · Hintergrund. Nur bei kräftig farbigem Hintergrund sinnvoll.
+   */
+  function tintMask(img, bg, extra) {
+    const c = bg.rgb, d = img.data, m = new Uint8Array(img.width * img.height);
+    if (extra) m.set(extra);
+    const mx = Math.max(...c), mn = Math.min(...c);
+    if (bg.alpha || mx - mn < 120) return m;
+    const bb = c[0] * c[0] + c[1] * c[1] + c[2] * c[2];
+    for (let p = 0, i = 0; p < m.length; p++, i += 4) {
+      const k = (d[i] * c[0] + d[i + 1] * c[1] + d[i + 2] * c[2]) / bb;
+      if (k < 0.3 || k > 1.1) continue;
+      const r = Math.hypot(d[i] - k * c[0], d[i + 1] - k * c[1], d[i + 2] - k * c[2]);
+      if (r < 42) m[p] = 1;
+    }
+    return m;
+  }
+
   /** Pixel in Hilfslinienfarbe (Zielrahmen) */
   function guideMask(img, rgb, tol = 70) {
     const d = img.data, m = new Uint8Array(img.width * img.height);
@@ -153,7 +172,7 @@
     const dist = bgDist(img, bg);
     const scale = Math.max(1, Math.min(W, H) / 200);
     const guide = opt.guide ? guideMask(img, opt.guide) : null;
-    const outside = floodOutside(img, dist, opt.tol ?? 24, guide);
+    const outside = floodOutside(img, dist, opt.tol ?? 24, tintMask(img, bg, guide));
     fillHoles(W, H, dist, outside, Math.round((scale * 2.5) ** 2));
     const fig = new Uint8Array(W * H);
     for (let p = 0; p < fig.length; p++) fig[p] = outside[p] || (guide && guide[p]) ? 0 : 1;
@@ -197,7 +216,10 @@
     for (let i = 0; i < big.length; i++) for (let j = i + 1; j < big.length; j++) {
       const a = big[i], b = big[j];
       const dx = Math.max(0, b.x0 - a.x1, a.x0 - b.x1), dy = Math.max(0, b.y0 - a.y1, a.y0 - b.y1);
-      if (Math.hypot(dx, dy) <= gap) parent[find(a.id)] = find(b.id);
+      // nur, wenn sie übereinander liegen (abgesetzte Waffe, Hut) oder sich wirklich berühren; Nachbarfiguren bleiben getrennt
+      const ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1;
+      const d = Math.hypot(dx, dy);
+      if (d <= scale || (d <= gap && ox >= 0.5 * Math.min(a.x1 - a.x0 + 1, b.x1 - b.x0 + 1))) parent[find(a.id)] = find(b.id);
     }
     const groups = new Map();
     for (const c of comps) {
@@ -215,7 +237,38 @@
       }
       return opt.keepShadow ? { x: g.x0, y: g.y0, w, h, n: g.n, mask } : dropShadow(img, { x: g.x0, y: g.y0, w, h, n: g.n, mask }, outside);
     });
+    // Zu wenige Figuren? Dann berühren sich vermutlich Nachbarn: auffällig breite Flächen an der dünnsten Stelle teilen
+    if (opt.expect) {
+      let guard = 0;
+      while (blobs.length < opt.expect && guard++ < opt.expect) {
+        const ws = blobs.map((b) => b.w).sort((a, b) => a - b), med = ws[Math.floor(ws.length / 2)] || 1;
+        const wide = blobs.map((b, i) => [b, i]).filter(([b]) => b.w > 1.45 * med).sort((a, b) => b[0].w - a[0].w)[0];
+        if (!wide) break;
+        const parts = splitBlob(wide[0], med);
+        if (!parts) break;
+        blobs.splice(wide[1], 1, ...parts);
+      }
+    }
     return { bg, blobs: orderRows(blobs), outside };
+  }
+
+  /** Blob an der Spalte mit der geringsten Deckung (im mittleren Bereich) senkrecht teilen */
+  function splitBlob(b, med) {
+    const col = new Float32Array(b.w);
+    for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.mask[y * b.w + x]) col[x]++;
+    const parts = Math.round(b.w / med);
+    // Schnitt nahe b.w / parts suchen
+    const aim = b.w / Math.max(2, parts), lo = Math.floor(aim * 0.6), hi = Math.ceil(Math.min(b.w - aim * 0.6, aim * 1.4));
+    let bx = -1, bv = Infinity;
+    for (let x = lo; x <= hi; x++) { const v = col[x - 1] + col[x] + (col[x + 1] || 0); if (v < bv) { bv = v; bx = x; } }
+    if (bx < 1 || bx >= b.w - 1) return null;
+    const cut = (x0, x1) => {
+      const w = x1 - x0, mask = new Uint8Array(w * b.h);
+      let n = 0;
+      for (let y = 0; y < b.h; y++) for (let x = 0; x < w; x++) if ((mask[y * w + x] = b.mask[y * b.w + x0 + x])) n++;
+      return tighten({ x: b.x + x0, y: b.y, w, h: b.h, n, mask });
+    };
+    return [cut(0, bx), cut(bx, b.w)];
   }
 
   /** In Zeilen ordnen (von oben nach unten), in jeder Zeile von links nach rechts */
@@ -255,6 +308,61 @@
     cand.sort((a, b) => a.c - b.c);
     const usedB = new Set();
     for (const { k, i } of cand) if (res[k] < 0 && !usedB.has(i)) { res[k] = i; usedB.add(i); }
+    return res;
+  }
+
+  /** Grober Fingerabdruck: Farbe und Deckung auf einem 8×12-Raster über dem Inhalt */
+  function look(get, w, h) {
+    const GX = 8, GY = 12, f = new Float32Array(GX * GY * 4);
+    for (let gy = 0; gy < GY; gy++) for (let gx = 0; gx < GX; gx++) {
+      const x0 = Math.floor(gx * w / GX), x1 = Math.max(x0 + 1, Math.floor((gx + 1) * w / GX));
+      const y0 = Math.floor(gy * h / GY), y1 = Math.max(y0 + 1, Math.floor((gy + 1) * h / GY));
+      let r = 0, g = 0, b = 0, n = 0, all = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { all++; const c = get(x, y); if (c) { r += c[0]; g += c[1]; b += c[2]; n++; } }
+      const o = (gy * GX + gx) * 4;
+      f[o] = n ? r / n : 0; f[o + 1] = n ? g / n : 0; f[o + 2] = n ? b / n : 0; f[o + 3] = all ? n / all : 0;
+    }
+    return { f, ar: w / h };
+  }
+  function lookOfImage(im) {
+    const bb = root.PNG.bbox(im) || { x: 0, y: 0, w: im.width, h: im.height };
+    return look((x, y) => { const i = ((bb.y + y) * im.width + bb.x + x) * 4; return im.data[i + 3] > 127 ? [im.data[i], im.data[i + 1], im.data[i + 2]] : null; }, bb.w, bb.h);
+  }
+  function lookOfBlob(img, b) {
+    return look((x, y) => { if (!b.mask[y * b.w + x]) return null; const i = ((b.y + y) * img.width + b.x + x) * 4; return [img.data[i], img.data[i + 1], img.data[i + 2]]; }, b.w, b.h);
+  }
+  function lookDist(a, b) {
+    let s = 0, n = 0;
+    for (let i = 0; i < a.f.length; i += 4) {
+      const ca = a.f[i + 3] > 0.3, cb = b.f[i + 3] > 0.3;
+      if (!ca && !cb) continue;
+      n++;
+      if (ca !== cb) { s += 0.6; continue; }
+      s += Math.min(1, Math.hypot(a.f[i] - b.f[i], a.f[i + 1] - b.f[i + 1], a.f[i + 2] - b.f[i + 2]) / 200);
+    }
+    return (n ? s / n : 1) + 0.4 * Math.abs(Math.log(a.ar / b.ar));
+  }
+  /**
+   * Zuordnung nach Aussehen und Reihenfolge: unabhängig davon, wie die KI die Figuren neu anordnet.
+   * origs: Bild je Sprite (oder null). Rückgabe: Blob-Index je Sprite oder -1.
+   */
+  function assignByLook(sprites, origs, blobs, img) {
+    const order = orderSprites(sprites), rankS = new Array(sprites.length);
+    order.forEach((k, i) => (rankS[k] = i));
+    const n = Math.max(sprites.length, blobs.length, 1), same = sprites.length === blobs.length;
+    const lb = blobs.map((b) => lookOfBlob(img, b));
+    const cand = [];
+    sprites.forEach((sp, k) => {
+      const lo = origs[k] ? lookOfImage(origs[k]) : null;
+      blobs.forEach((b, i) => {
+        const app = lo ? lookDist(lo, lb[i]) : 0.5;
+        const ord = Math.abs(rankS[k] - i) / n;
+        cand.push({ k, i, c: app + (same ? 0.8 : 0.3) * ord });
+      });
+    });
+    cand.sort((a, b) => a.c - b.c);
+    const res = new Array(sprites.length).fill(-1), used = new Set();
+    for (const { k, i } of cand) if (res[k] < 0 && !used.has(i)) { res[k] = i; used.add(i); }
     return res;
   }
 
@@ -420,7 +528,7 @@
     const sub = root.PNG.crop(img, inner.x, inner.y, inner.w, inner.h);
     const dist = bgDist(sub, bg);
     const gm = guide ? guideMask(sub, guide) : null;
-    const outside = floodOutside(sub, dist, tol, gm);
+    const outside = floodOutside(sub, dist, tol, tintMask(sub, bg, gm));
     fillHoles(inner.w, inner.h, dist, outside, Math.max(4, Math.round((inner.h / 25) ** 2)));
     const mask = new Uint8Array(inner.w * inner.h);
     let n = 0;
@@ -475,5 +583,5 @@
     return out;
   }
 
-  root.Blobs = { findBlobs, findFrames, frameBlob, assign, render, pixelSize, blobImage, borderBg, orderRows };
+  root.Blobs = { findBlobs, findFrames, frameBlob, assign, assignByLook, render, pixelSize, blobImage, borderBg, orderRows };
 })(typeof window !== 'undefined' ? window : globalThis);

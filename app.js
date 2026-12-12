@@ -3,6 +3,7 @@
 {
 'use strict';
 
+const VERSION = '2026-12-12e';
 const META = 'sprites.meta.json';
 const META_FORMAT = 'gitspritemanager-meta/1';
 const SHEET_FORMAT = 'gitspritesheet/1';
@@ -218,6 +219,10 @@ function guessAge(path) {
   if (/kind|junges|jung_|maedchen|knabe/.test(n)) return 'kind';
   if (/^alte_|_alte|greis|aeltest|grossmutter|grossvater|opa|oma/.test(n)) return 'greis';
   return 'erwachsen';
+}
+function heightFor(rasse, alter) {
+  const t = sizes()[rasse];
+  return t ? t[{ erwachsen: 0, kind: 1, greis: 2 }[alter] ?? 0] : null;
 }
 function figInfo(path) {
   const d = desc(path);
@@ -746,9 +751,14 @@ async function buildImport() {
       }
     }
     if (!imData.blobs) {
-      const fb = Blobs.findBlobs(raw, { bg: bgc || undefined, guide });
+      const fb = Blobs.findBlobs(raw, { bg: bgc || undefined, guide, expect: man.sprites.length });
       imData.blobs = fb.blobs;
-      imData.assign = Blobs.assign(man.sprites, fb.blobs, raw, man.raster);
+      // Bildmodelle ordnen Figuren gern neu an: nach Aussehen (und Reihenfolge) zuordnen
+      const origs = await Promise.all(man.sprites.map(async (sp) => {
+        const pend = S.pendImg.get(sp.pfad), cur = S.sprites.get(sp.pfad);
+        try { return pend ? pend.img : cur?.sha ? await PNG.decode(await blob(cur.sha)) : null; } catch { return null; }
+      }));
+      imData.assign = Blobs.assignByLook(man.sprites, origs, fb.blobs, raw);
     }
     imData.blobUrls = await Promise.all(imData.blobs.map((b) => imgUrl(Blobs.blobImage(raw, b))));
   }
@@ -774,7 +784,7 @@ async function buildImport() {
         r.blob = bi;
         if (bi >= 0) {
           const b = imData.blobs[bi];
-          const th = sp.zielhoehe ?? (isFigure(sp.pfad) ? figInfo(sp.pfad).hoehe : null);
+          const th = sp.zielhoehe ?? (isFigure(sp.pfad) ? heightFor(sp.rasse || figInfo(sp.pfad).rasse, sp.alter || figInfo(sp.pfad).alter) : null);
           if (fopt.size === 'ziel' && th) r.img = Blobs.render(raw, b, before, { ...fopt, scale: th / b.h, trim: true });
           else if (fopt.size === 'ziel' && b.frameH && sp.ziel) r.img = Blobs.render(raw, b, before, { ...fopt, scale: sp.ziel.hoehe / b.frameH, trim: true });
           else r.img = Blobs.render(raw, b, before, { ...fopt, size: fopt.size === 'ziel' ? 'orig' : fopt.size, target: { w: sp.breite, h: sp.hoehe } });
@@ -1074,6 +1084,8 @@ $('status').onclick = () => ($('status').style.display = 'none');
 
 // ---------- Start ----------
 loadCfg();
+document.title = 'Sprite-Manager';
+$('appVersion').textContent = 'Version ' + VERSION;
 render();
 if (S.cfg.token) connect();
 

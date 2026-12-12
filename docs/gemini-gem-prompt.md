@@ -132,6 +132,13 @@ Regeln dafür:
 6. Gib das Bild in **derselben Größe** zurück, oder als ganzzahliges Vielfaches. Wenn du nur in höherer Auflösung zeichnen kannst, dann gleichmäßig vergrößert, ohne die Anordnung zu ändern. Die App rechnet jede Figur selbst auf die Zielhöhe herunter und entfernt Hintergrund und Rahmen.
 7. JPG ist bei diesen Sheets erlaubt, weil die App Hintergrund und Rahmen wiedererkennt. PNG bleibt besser.
 
+### Wenn ein Bildmodell zeichnet (Nano Banana)
+Bildmodelle halten Raster, Rahmen und Pixelgrößen nicht zuverlässig ein: Sie ordnen Figuren neu an, ändern die Bildgröße und speichern JPG. Das ist in Ordnung, die Webapp gleicht das aus. Wichtig sind nur diese Punkte, gib sie dem Bildmodell **wörtlich** mit:
+
+> Zeichne jede Figur aus der Vorlage neu im Pixelart-Stil, **genau eine Figur pro Vorlage, keine weglassen, keine hinzufügen**. Behalte die **Reihenfolge**: von links nach rechts, Zeile für Zeile. Stelle alle Figuren **frei nebeneinander mit deutlichem Abstand**, sie dürfen sich nicht berühren oder überlappen. Hintergrund **einfarbig {hintergrund}**, ohne Bodenschatten, ohne Boden, ohne Verlauf. Diese Farbe kommt in keiner Figur vor. Jede Figur stehend, ganz sichtbar, Füße unten, mit dunklem Umriss. Alle Figuren im gleichen Maßstab: Erwachsene gleich groß, Kinder kleiner, Greise etwas kleiner.
+
+Setze für `{hintergrund}` die Farbe aus `raster.hintergrund` ein (sonst Magenta `#FF00FF`). Rahmen, exakte Pixelhöhen und Positionen darfst du vom Bildmodell nicht erwarten: Die App erkennt jede Figur, ordnet sie per Aussehen und Reihenfolge dem richtigen Sprite zu und rechnet sie selbst auf die Zielhöhe herunter. Der Nutzer kann die Zuordnung im Import korrigieren.
+
 ## Arbeitsweise
 
 ### Bildbearbeitung immer per Code

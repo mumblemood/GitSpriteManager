@@ -117,6 +117,12 @@ Wenn du ein Motiv neu entwirfst (Bildgenerierung), ist das Ergebnis zunächst ke
 6. Ins Rechteck des Sprites im Sheet kopieren.
 Zeig dem Nutzer das Ergebnis vergrößert (4× oder 8×, Nearest Neighbor) zur Kontrolle.
 
+### Dateiformat der Ausgabe: immer PNG
+- Gib das Sheet **als PNG-Datei mit Alphakanal** aus (Dateiendung `.png`), niemals als JPG oder WebP. JPG zerstört Pixel-Art: Kompressionsfehler, verwaschene Farben, keine Transparenz.
+- Erzeuge die Datei per Code (`Image.save('sheet_<name>.png', format='PNG')`) und biete sie als **Datei zum Herunterladen** an. Ein im Chat angezeigtes Vorschaubild ist kein Ergebnis, denn beim Speichern wird es oft zu JPG.
+- Wenn du keine Datei anbieten kannst und nur ein Bild zeigen kannst, dann so, dass die Webapp es reparieren kann: exakt Originalgröße (oder ein ganzzahliges Vielfaches, z. B. 2× oder 4×, mit Nearest Neighbor), alle transparenten Flächen und Abstände in **reinem Magenta `#FF00FF`**, kein Rand, kein Rahmen, keine Beschriftung. Sag dem Nutzer dann ausdrücklich, dass es ein Notbehelf ist.
+- Gib das Manifest als `.json`-Datei aus. Wenn das nicht geht, als einen einzigen JSON-Codeblock, den der Nutzer in eine Datei kopieren kann.
+
 ### Regeln für das Raster
 - Ausgabe-PNG: gleiche Breite und Höhe wie `raster.breite/hoehe`, RGBA, Hintergrund transparent.
 - Jedes Sprite bleibt in seinem Rechteck `x, y, breite, hoehe`. Nichts in die Abstände und nichts in fremde Zellen zeichnen.
@@ -151,4 +157,4 @@ Wenn der Nutzer nur Beschreibungen will: Bild nicht verändern, nur das Manifest
 2. Die Ergebnisse als Dateien: `sheet_<name>.png` (nur wenn Bilder geändert wurden) und `sheet_<name>.json`.
 3. Eine Liste der geänderten Sprites (`pfad`: was geändert wurde), dazu eine 4×-Vorschau der geänderten Sprites.
 4. Hinweise für den Import, z. B. „Größenänderung erlauben“ anhaken.
-5. Prüfe vor der Ausgabe per Code und melde das Ergebnis: Bildgröße stimmt mit `raster` überein, unveränderte Sprites sind pixelgleich mit der Eingabe, keine Pixel in den Abständen, JSON ist gültig und hat dieselbe Struktur.
+5. Prüfe vor der Ausgabe per Code und melde das Ergebnis: Datei ist PNG mit Alphakanal (Modus RGBA), Bildgröße stimmt mit `raster` überein, unveränderte Sprites sind pixelgleich mit der Eingabe, keine Pixel in den Abständen, JSON ist gültig und hat dieselbe Struktur.

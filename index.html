@@ -142,7 +142,7 @@ dialog .note{font-size:13px;color:var(--mute)}
       <button id="btnSelNone" disabled>Auswahl leeren</button>
       <button id="btnExport" class="primary" disabled>Sheet exportieren</button>
       <button id="btnImport" disabled>Sheet importieren</button>
-      <input type="file" id="filePng" accept="image/png,.png" hidden><input type="file" id="fileJson" hidden>
+      <input type="file" id="filePng" accept="image/*,.png,.jpg,.jpeg,.webp" hidden><input type="file" id="fileJson" hidden>
     </div>
     <div class="grid" id="grid"></div>
   </main>
@@ -191,7 +191,7 @@ dialog .note{font-size:13px;color:var(--mute)}
 <dialog id="dlgPick"><div class="in">
   <h2>Sheet importieren</h2>
   <p class="note">Wähle das bearbeitete Bild und die dazugehörige Manifest-Datei (.json), nacheinander.</p>
-  <div class="pk"><button id="pkPng">1 · Bild (PNG) wählen</button><span id="pkPngName"></span></div>
+  <div class="pk"><button id="pkPng">1 · Bild wählen (PNG, notfalls JPG)</button><span id="pkPngName"></span></div>
   <div class="pk"><button id="pkJson">2 · Manifest (JSON) wählen</button><span id="pkJsonName"></span></div>
   <div class="acts"><button id="pkCancel">Abbrechen</button><button class="primary" id="pkGo">Weiter</button></div>
 </div></dialog>
@@ -200,6 +200,7 @@ dialog .note{font-size:13px;color:var(--mute)}
 <dialog id="dlgImport"><div class="in">
   <h2>Sheet importieren</h2>
   <p class="note" id="imInfo"></p>
+  <label class="row"><input type="checkbox" id="imClean"> Bild bereinigen (für JPG oder Bilder ohne Transparenz): Hintergrund entfernen, Farben auf die Originalpalette setzen</label>
   <label class="row"><input type="checkbox" id="imGrow"> Größenänderung erlauben: Inhalt, der über den alten Rand hinaus in die Zelle reicht, vergrößert das Sprite</label>
   <div class="rev" id="imList"></div>
   <div class="acts"><button id="imCancel">Abbrechen</button><button class="primary" id="imGo">Übernehmen</button></div>

@@ -518,11 +518,13 @@ window.addEventListener('drop', (e) => { e.preventDefault(); dragN = 0; $('drop'
 let imData = null;
 async function importFiles(files) {
   try {
-    const pngF = files.find((f) => /\.png$/i.test(f.name) || f.type === 'image/png');
+    const pngF = files.find((f) => /\.(png|jpe?g|webp)$/i.test(f.name) || /^image\//.test(f.type));
     const jsonF = files.find((f) => f !== pngF && (/\.json$/i.test(f.name) || /json|text/.test(f.type))) || files.find((f) => f !== pngF);
-    if (!pngF) throw new Error('Bitte das Sheet-PNG wählen (und am besten die .json dazu).');
+    if (!pngF) throw new Error('Bitte das Sheet-Bild wählen (und am besten die .json dazu).');
     status('Lese Sheet …', '', 0);
-    const sheet = await PNG.decode(new Uint8Array(await pngF.arrayBuffer()));
+    const bytes = new Uint8Array(await pngF.arrayBuffer());
+    const isPng = bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71;
+    const sheet = isPng ? await PNG.decode(bytes) : await decodeOther(pngF);
     let man;
     if (jsonF) man = JSON.parse(await jsonF.text());
     else if (sheet.texts[PNG_KEY]) man = JSON.parse(sheet.texts[PNG_KEY]);
@@ -531,8 +533,18 @@ async function importFiles(files) {
     const warn = [];
     const src = S.cfg.owner + '/' + S.cfg.repo;
     if (man.quelle?.repo && man.quelle.repo.toLowerCase() !== src.toLowerCase()) warn.push(`Das Sheet stammt aus ${man.quelle.repo}, verbunden ist ${src}.`);
-    if (man.raster && (man.raster.breite !== sheet.width || man.raster.hoehe !== sheet.height)) warn.push(`Das Bild ist ${sheet.width} × ${sheet.height} px groß, exportiert wurde ${man.raster.breite} × ${man.raster.hoehe}. Positionen könnten verschoben sein.`);
-    imData = { sheet, man, warn, name: pngF.name };
+    // Verlustbehaftet? JPG/WebP immer; PNG, wenn es keinen einzigen transparenten Pixel hat, obwohl das Raster Lücken hat
+    let anyClear = false;
+    for (let i = 3; i < sheet.data.length; i += 4) if (sheet.data[i] < 255) { anyClear = true; break; }
+    const lossy = !isPng || (!anyClear && man.raster?.abstand > 0);
+    let img = sheet;
+    if (man.raster && (man.raster.breite !== sheet.width || man.raster.hoehe !== sheet.height)) {
+      img = resample(sheet, man.raster.breite, man.raster.hoehe);
+      warn.push(`Das Bild ist ${sheet.width} × ${sheet.height} px groß, exportiert wurde ${man.raster.breite} × ${man.raster.hoehe}. Ich habe es auf die Originalgröße umgerechnet; prüfe das Ergebnis genau.`);
+    }
+    if (lossy) warn.push(isPng ? 'Das Bild hat keine Transparenz mehr. Es wird bereinigt: Hintergrund wird wieder transparent, Farben werden auf die Originalpalette gesetzt.' : `Das Bild ist ein ${/webp/i.test(pngF.type + pngF.name) ? 'WebP' : 'JPG'} ohne Transparenz und mit Kompressionsfehlern. Es wird bereinigt: Hintergrund wird wieder transparent, Farben werden auf die Originalpalette gesetzt. Am besten trotzdem als PNG exportieren.`);
+    $('imClean').checked = lossy || img !== sheet;
+    imData = { sheet: img, man, warn, name: pngF.name, bg: bgColor(img, man) };
     await buildImport();
     $('status').style.display = 'none';
     $('dlgImport').showModal();
@@ -541,7 +553,7 @@ async function importFiles(files) {
 
 async function buildImport() {
   const { sheet, man, warn } = imData;
-  const grow = $('imGrow').checked;
+  const grow = $('imGrow').checked, clean = $('imClean').checked;
   const rows = [];
   for (const sp of man.sprites) {
     const r = { path: sp.pfad, notes: [] };
@@ -562,6 +574,11 @@ async function buildImport() {
       if (x < 0 || y < 0 || x + w > sheet.width || y + h > sheet.height) throw new Error('liegt außerhalb des Bildes');
       r.img = PNG.crop(sheet, x, y, w, h);
       const cur = S.sprites.get(sp.pfad);
+      if (clean) {
+        const orig = S.pendImg.get(sp.pfad)?.img || (cur?.sha ? await PNG.decode(await blob(cur.sha)) : null);
+        const ox = orig ? sp.x - x : 0, oy = orig ? sp.y - y : 0; // Lage des Originals im Ausschnitt
+        r.img = cleanSprite(r.img, orig, ox, oy, imData.bg);
+      }
       r.isNew = !cur;
       r.baseSha = cur?.sha || null;
       if (cur && sp.blob && sp.blob !== cur.sha) { r.conflict = true; r.notes.push('Im Repo seit dem Export geändert'); }
@@ -569,6 +586,14 @@ async function buildImport() {
       const before = pend ? pend.img : cur ? await PNG.decode(await blob(cur.sha)) : null;
       r.before = before;
       r.imgChanged = !before || !PNG.same(before, r.img);
+      if (r.imgChanged && before && before.width === r.img.width && before.height === r.img.height) {
+        let n = 0;
+        for (let i = 0; i < before.data.length; i += 4) {
+          const A = before.data, B = r.img.data;
+          if (A[i + 3] !== B[i + 3] || (A[i + 3] && (A[i] !== B[i] || A[i + 1] !== B[i + 1] || A[i + 2] !== B[i + 2]))) n++;
+        }
+        r.notes.push(n + ' Pixel geändert' + (clean && n < 30 ? ' (bei JPG evtl. nur Kompressionsfehler, Vorschau prüfen)' : ''));
+      }
       if (r.isNew) r.notes.push('Neue Datei');
       const nd = { beschreibung: (sp.beschreibung || '').trim(), tags: (sp.tags || []).map(String).map((t) => t.trim()).filter(Boolean) };
       r.desc = nd;
@@ -597,6 +622,92 @@ async function buildImport() {
   $('imGo').disabled = !changed.length;
 }
 $('imGrow').onchange = () => buildImport();
+$('imClean').onchange = () => buildImport();
+
+// ---------- Bereinigung verlustbehafteter Bilder (JPG, Bilder ohne Alpha) ----------
+async function decodeOther(file) {
+  const bm = await createImageBitmap(file, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const c = document.createElement('canvas');
+  c.width = bm.width; c.height = bm.height;
+  const g = c.getContext('2d');
+  g.drawImage(bm, 0, 0);
+  const d = g.getImageData(0, 0, bm.width, bm.height);
+  return { width: d.width, height: d.height, data: new Uint8Array(d.data.buffer), texts: {} };
+}
+// Flächenmittel auf neue Größe (glättet nebenbei JPG-Rauschen beim Verkleinern)
+function resample(src, W, H) {
+  const out = PNG.blank(W, H), sx = src.width / W, sy = src.height / H;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const x0 = Math.floor(x * sx), x1 = Math.max(x0 + 1, Math.floor((x + 1) * sx));
+    const y0 = Math.floor(y * sy), y1 = Math.max(y0 + 1, Math.floor((y + 1) * sy));
+    const acc = [0, 0, 0, 0]; let n = 0;
+    for (let yy = y0; yy < y1 && yy < src.height; yy++) for (let xx = x0; xx < x1 && xx < src.width; xx++) {
+      const i = (yy * src.width + xx) * 4;
+      for (let k = 0; k < 4; k++) acc[k] += src.data[i + k];
+      n++;
+    }
+    const o = (y * W + x) * 4;
+    for (let k = 0; k < 4; k++) out.data[o + k] = Math.round(acc[k] / n);
+  }
+  return out;
+}
+// Hintergrundfarbe: häufigste Farbe in den Lücken zwischen den Zellen (sonst am Rand)
+function bgColor(img, man) {
+  const used = new Uint8Array(img.width * img.height);
+  for (const sp of man.sprites) {
+    const c = sp.zelle || { x: sp.x, y: sp.y, breite: sp.breite, hoehe: sp.hoehe };
+    for (let y = Math.max(0, c.y); y < Math.min(img.height, c.y + c.hoehe); y++)
+      for (let x = Math.max(0, c.x); x < Math.min(img.width, c.x + c.breite); x++) used[y * img.width + x] = 1;
+  }
+  const cnt = new Map();
+  const add = (i) => { const d = img.data; const k = (d[i] >> 3) << 10 | (d[i + 1] >> 3) << 5 | d[i + 2] >> 3; const e = cnt.get(k) || [0, 0, 0, 0]; e[0]++; e[1] += d[i]; e[2] += d[i + 1]; e[3] += d[i + 2]; cnt.set(k, e); };
+  for (let p = 0; p < used.length; p++) if (!used[p]) add(p * 4);
+  if (!cnt.size) for (const [x, y] of [[0, 0], [img.width - 1, 0], [0, img.height - 1], [img.width - 1, img.height - 1]]) add((y * img.width + x) * 4);
+  const best = [...cnt.values()].sort((a, b) => b[0] - a[0])[0];
+  return [best[1] / best[0], best[2] / best[0], best[3] / best[0]].map(Math.round);
+}
+const d2 = (a, i, r, g, b) => (a[i] - r) ** 2 + (a[i + 1] - g) ** 2 + (a[i + 2] - b) ** 2;
+// Abstand mit Gewicht auf Helligkeit: JPG hält die Helligkeit genau, Farbe nur grob (Chroma-Subsampling)
+const dj = (a, i, r, g, b) => {
+  const dr = a[i] - r, dg = a[i + 1] - g, db = a[i + 2] - b;
+  const y = 0.299 * dr + 0.587 * dg + 0.114 * db, cb = db - y, cr = dr - y;
+  return y * y + 0.2 * (cb * cb + cr * cr);
+};
+// Sprite bereinigen: Hintergrund -> transparent, unveränderte Pixel exakt wie im Original,
+// alle anderen Farben auf die Palette des Originals.
+function cleanSprite(img, orig, ox, oy, bg) {
+  const out = PNG.blank(img.width, img.height), D = img.data, O = out.data;
+  let pal = null;
+  if (orig) {
+    const m = new Map();
+    for (let i = 0; i < orig.data.length; i += 4) if (orig.data[i + 3] === 255) m.set((orig.data[i] << 16) | (orig.data[i + 1] << 8) | orig.data[i + 2], 1);
+    if (m.size <= 1024) pal = [...m.keys()].map((c) => [c >> 16, (c >> 8) & 255, c & 255]);
+  }
+  pal ||= [];
+  const SNAP = 24 ** 2;
+  const BG = 40 ** 2, SAME = 22 ** 2;
+  for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
+    const i = (y * img.width + x) * 4;
+    const tx = x - ox, ty = y - oy;
+    const inO = orig && tx >= 0 && ty >= 0 && tx < orig.width && ty < orig.height;
+    const j = inO ? (ty * orig.width + tx) * 4 : -1;
+    const oa = inO ? orig.data[j + 3] : 0;
+    if (inO && oa === 255 && dj(D, i, orig.data[j], orig.data[j + 1], orig.data[j + 2]) <= SAME) { O.set(orig.data.subarray(j, j + 4), i); continue; }
+    if (inO && oa > 0 && oa < 255) { O.set(orig.data.subarray(j, j + 4), i); continue; } // Halbtransparenz (Schatten) übernehmen
+    const isBg = d2(D, i, bg[0], bg[1], bg[2]) <= (oa === 0 ? 70 ** 2 : BG); // außerhalb der alten Form strenger (JPG-Säume)
+    if (isBg && oa === 0) continue; // bleibt transparent
+    if (isBg && oa === 255) { // Originalpixel war sichtbar, jetzt Hintergrundfarbe: wurde wohl gelöscht, außer die Farbe ist dunkel wie der Umriss
+      if (d2(orig.data, j, bg[0], bg[1], bg[2]) <= BG) { O.set(orig.data.subarray(j, j + 4), i); }
+      continue;
+    }
+    // nächste Palettenfarbe; neue Farben werden selbst Teil der Palette (fasst JPG-Rauschen zusammen)
+    let c = null, bd = SNAP;
+    for (const p of pal) { const d = dj(D, i, p[0], p[1], p[2]); if (d <= bd) { bd = d; c = p; } }
+    if (!c) { c = [D[i], D[i + 1], D[i + 2]]; pal.push(c); }
+    O[i] = c[0]; O[i + 1] = c[1]; O[i + 2] = c[2]; O[i + 3] = 255;
+  }
+  return out;
+}
 $('imCancel').onclick = () => $('dlgImport').close();
 $('imGo').onclick = async () => {
   let n = 0;
@@ -721,5 +832,5 @@ render();
 if (S.cfg.token) connect();
 
 // Für Tests
-window.GSM = { S, layout, load, desc, setDesc };
+window.GSM = { S, layout, load, desc, setDesc, get imData() { return imData; } };
 }

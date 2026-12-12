@@ -79,7 +79,7 @@ async function gh(path, opt = {}) {
     let m = res.status + ' ' + res.statusText;
     try { m = (await res.json()).message || m; } catch {}
     if (res.status === 401) m = 'Token ungültig oder abgelaufen (' + m + ')';
-    if (res.status === 403 || res.status === 404) m += ' (Prüfe Repo-Name und die Rechte des Tokens)';
+    if (res.status === 403) m += ' (dem Token fehlt ein Recht, z. B. „Contents: Read and write“)';
     throw new Error(m);
   }
   if (raw) return new Uint8Array(await res.arrayBuffer());
@@ -145,7 +145,11 @@ const imgUrl = (img) => PNG.encode(img).then((b) => URL.createObjectURL(new Blob
 async function load() {
   const { root } = S.cfg;
   $('repoInfo').innerHTML = 'Lade <b>' + esc(S.cfg.owner + '/' + S.cfg.repo) + '</b> …';
-  const ref = await gh(`${repoPath()}/git/ref/heads/${encPath(S.cfg.branch)}`);
+  const who = await gh('/user', { allow404: true }).catch((e) => { throw new Error('Token wird von GitHub abgelehnt: ' + e.message); });
+  const info = await gh(repoPath(), { allow404: true });
+  if (!info) throw new Error(`Das Token sieht das Repo ${S.cfg.owner}/${S.cfg.repo} nicht. Lege das Token unter „Repository access“ mit „Only select repositories“ an und wähle dort ${S.cfg.repo} aus` + (who?.login ? ` (Token gehört zu ${who.login})` : ''));
+  const ref = await gh(`${repoPath()}/git/ref/heads/${encPath(S.cfg.branch)}`, { allow404: true });
+  if (!ref) throw new Error(`Branch „${S.cfg.branch}“ gibt es nicht. Standard-Branch des Repos ist „${info.default_branch}“`);
   const head = ref.object.sha;
   const commit = await gh(`${repoPath()}/git/commits/${head}`);
   const tree = await gh(`${repoPath()}/git/trees/${commit.tree.sha}?recursive=1`);

@@ -13,6 +13,8 @@ http.createServer(async(req,res)=>{
  let body='';for await(const c of req)body+=c;const B=body?JSON.parse(body):null;
  log.push(req.method+' '+u.pathname);
  const raw=(req.headers.accept||'').includes('raw');
+ if(u.pathname==='/user')return send(res,200,{login:'tester'});
+ if(/^\/repos\/[^/]+\/[^/]+$/.test(u.pathname))return send(res,200,{default_branch:'main'});
  const m=u.pathname.match(/^\/repos\/[^/]+\/[^/]+\/(.*)$/);if(!m)return send(res,404,{message:'Not Found'});
  const p=m[1];
  try{

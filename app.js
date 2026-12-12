@@ -537,14 +537,14 @@ async function importFiles(files) {
     let anyClear = false;
     for (let i = 3; i < sheet.data.length; i += 4) if (sheet.data[i] < 255) { anyClear = true; break; }
     const lossy = !isPng || (!anyClear && man.raster?.abstand > 0);
-    let img = sheet;
-    if (man.raster && (man.raster.breite !== sheet.width || man.raster.hoehe !== sheet.height)) {
-      img = resample(sheet, man.raster.breite, man.raster.hoehe);
-      warn.push(`Das Bild ist ${sheet.width} × ${sheet.height} px groß, exportiert wurde ${man.raster.breite} × ${man.raster.hoehe}. Ich habe es auf die Originalgröße umgerechnet; prüfe das Ergebnis genau.`);
-    }
-    if (lossy) warn.push(isPng ? 'Das Bild hat keine Transparenz mehr. Es wird bereinigt: Hintergrund wird wieder transparent, Farben werden auf die Originalpalette gesetzt.' : `Das Bild ist ein ${/webp/i.test(pngF.type + pngF.name) ? 'WebP' : 'JPG'} ohne Transparenz und mit Kompressionsfehlern. Es wird bereinigt: Hintergrund wird wieder transparent, Farben werden auf die Originalpalette gesetzt. Am besten trotzdem als PNG exportieren.`);
-    $('imClean').checked = lossy || img !== sheet;
-    imData = { sheet: img, man, warn, name: pngF.name, bg: bgColor(img, man) };
+    const R = man.raster;
+    const sized = !R || (R.breite === sheet.width && R.hoehe === sheet.height);
+    // Passt das Seitenverhältnis noch zum Raster? Sonst wurde das Bild umgestaltet: Figuren frei erkennen
+    const aspectOk = !R || Math.abs(sheet.width / sheet.height - R.breite / R.hoehe) / (R.breite / R.hoehe) < 0.03;
+    if (lossy) warn.push(isPng ? 'Das Bild hat keine Transparenz mehr; der Hintergrund wird entfernt.' : `Das Bild ist ein ${/webp/i.test(pngF.type + pngF.name) ? 'WebP' : 'JPG'} ohne Transparenz und mit Kompressionsfehlern; es wird bereinigt. PNG ist besser.`);
+    $('imClean').checked = lossy || !sized;
+    $('imMode').value = aspectOk ? 'raster' : 'frei';
+    imData = { raw: sheet, man, warn, name: pngF.name, sized };
     await buildImport();
     $('status').style.display = 'none';
     $('dlgImport').showModal();
@@ -552,13 +552,56 @@ async function importFiles(files) {
 }
 
 async function buildImport() {
-  const { sheet, man, warn } = imData;
+  const { man, raw } = imData;
+  const free = $('imMode').value === 'frei';
+  document.querySelectorAll('.only-raster').forEach((e) => (e.hidden = free));
+  document.querySelectorAll('.only-free').forEach((e) => (e.hidden = !free));
+  const warn = [...imData.warn];
+  let sheet = raw;
+  if (!free) {
+    if (!imData.sized) {
+      imData.resampled ||= resample(raw, man.raster.breite, man.raster.hoehe);
+      sheet = imData.resampled;
+      warn.push(`Das Bild ist ${raw.width} × ${raw.height} px groß, exportiert wurde ${man.raster.breite} × ${man.raster.hoehe}. Es wird auf die Originalgröße umgerechnet.`);
+    }
+    imData.bg = bgColor(sheet, man);
+  } else if (!imData.blobs) {
+    const fb = Blobs.findBlobs(raw);
+    imData.blobs = fb.blobs;
+    imData.assign = Blobs.assign(man.sprites, fb.blobs, raw, man.raster);
+    imData.blobUrls = await Promise.all(fb.blobs.map((b) => imgUrl(Blobs.blobImage(raw, b))));
+  }
+  if (free) {
+    const used = new Set(imData.assign.filter((i) => i >= 0));
+    warn.unshift(`Freie Anordnung: ${imData.blobs.length} Figuren erkannt, ${man.sprites.length} Sprites im Manifest` + (imData.blobs.length - used.size ? `, ${imData.blobs.length - used.size} Figuren ohne Zuordnung` : '') + '. Zuordnung bitte prüfen und über die Auswahl korrigieren.');
+  }
   const grow = $('imGrow').checked, clean = $('imClean').checked;
+  const fopt = { size: $('imSize').value, palette: $('imPal').value, colors: 32, outline: $('imOutline').checked ? [20, 12, 28] : null };
   const rows = [];
-  for (const sp of man.sprites) {
-    const r = { path: sp.pfad, notes: [] };
+  for (const [k, sp] of man.sprites.entries()) {
+    const r = { path: sp.pfad, notes: [], k };
     try {
       if (!sp.pfad || !/\.png$/i.test(sp.pfad)) throw new Error('ungültiger Pfad');
+      if (free) {
+        const cur = S.sprites.get(sp.pfad);
+        const pend = S.pendImg.get(sp.pfad);
+        const before = pend ? pend.img : cur?.sha ? await PNG.decode(await blob(cur.sha)) : null;
+        r.before = before; r.isNew = !cur; r.baseSha = cur?.sha || null;
+        if (cur && sp.blob && sp.blob !== cur.sha) { r.conflict = true; r.notes.push('Im Repo seit dem Export geändert'); }
+        const bi = imData.assign[k];
+        r.blob = bi;
+        if (bi >= 0) {
+          r.img = Blobs.render(raw, imData.blobs[bi], before, { ...fopt, target: { w: sp.breite, h: sp.hoehe } });
+          r.imgChanged = !before || !PNG.same(before, r.img);
+          r.notes.push(`${r.img.width} × ${r.img.height} px` + (before && (before.width !== r.img.width || before.height !== r.img.height) ? ` (vorher ${before.width} × ${before.height})` : ''));
+        } else { r.imgChanged = false; r.notes.push('Keine Figur zugeordnet, Bild bleibt unverändert'); }
+        if (r.isNew) r.notes.push('Neue Datei');
+        r.desc = { beschreibung: (sp.beschreibung || '').trim(), tags: (sp.tags || []).map(String).map((t) => t.trim()).filter(Boolean) };
+        r.oldDesc = desc(sp.pfad);
+        r.descChanged = !sameDesc(r.desc, r.oldDesc);
+        rows.push(r);
+        continue;
+      }
       let x = sp.x, y = sp.y, w = sp.breite, h = sp.hoehe;
       if (grow && sp.zelle) {
         const c = sp.zelle;
@@ -607,22 +650,36 @@ async function buildImport() {
   const errs = rows.filter((r) => r.error);
   $('imInfo').innerHTML = esc(`${imData.name}: ${rows.length} Sprites im Manifest, ${changed.length} geändert, ${rows.length - changed.length - errs.length} unverändert` + (errs.length ? `, ${errs.length} fehlerhaft` : '') + '.')
     + warn.map((w) => `<br><span style="color:var(--gold)">${esc(w)}</span>`).join('');
-  const list = [...changed, ...errs];
+  const list = free ? rows : [...changed, ...errs];
   const urls = await Promise.all(list.map(async (r) => [r.before ? await imgUrl(r.before) : '', r.img ? await imgUrl(r.img) : '']));
   $('imList').innerHTML = list.map((r, k) => {
     const i = rows.indexOf(r);
     const what = [r.imgChanged && 'Bild', r.descChanged && 'Beschreibung'].filter(Boolean).join(' + ');
-    return `<div class="it"><input type="checkbox" data-i="${i}" ${r.error ? 'disabled' : 'checked'} aria-label="übernehmen">
+    return `<div class="it"><input type="checkbox" data-i="${i}" ${r.error ? 'disabled' : (r.imgChanged || r.descChanged) ? 'checked' : ''} aria-label="übernehmen">
       <div class="pv check">${urls[k][0] ? `<img class="px" src="${urls[k][0]}" alt="vorher">` : ''}</div><span>→</span>
       <div class="pv check">${urls[k][1] ? `<img class="px" src="${urls[k][1]}" alt="nachher">` : ''}</div>
-      <div class="t"><b>${esc(r.path)}</b>${r.error ? `<span class="w">Fehler: ${esc(r.error)}</span>` : `<span>${esc(what)}</span>`}
+      <div class="t"><b>${esc(r.path)}</b>${r.error ? `<span class="w">Fehler: ${esc(r.error)}</span>` : `<span>${esc(what || 'unverändert')}</span>`}
+      ${free ? `<br><select data-k="${r.k}" aria-label="Figur zuordnen"><option value="-1">keine Figur</option>${imData.blobs.map((b, j) => `<option value="${j}" ${j === r.blob ? 'selected' : ''}>Figur ${j + 1} (${b.w} × ${b.h} px)</option>`).join('')}</select>` : ''}
       ${r.notes.map((n) => `<br><span class="w">${esc(n)}</span>`).join('')}
-      ${r.descChanged ? `<br><span class="old">${esc(r.oldDesc.beschreibung || '(leer)')}</span><br><span>${esc(r.desc.beschreibung || '(leer)')}${r.desc.tags.length ? ' · ' + esc(r.desc.tags.join(', ')) : ''}</span>` : ''}</div></div>`;
+      ${r.descChanged ? `<span class="old ds">${esc(r.oldDesc.beschreibung || '(leer)')}</span><span class="ds" title="${esc(r.desc.beschreibung)}">${esc(r.desc.beschreibung || '(leer)')}${r.desc.tags.length ? ' · ' + esc(r.desc.tags.join(', ')) : ''}</span>` : ''}</div></div>`;
   }).join('') || '<div class="empty">Keine Änderungen gegenüber dem Repo gefunden.</div>';
   $('imGo').disabled = !changed.length;
+  $('imList').querySelectorAll('select[data-k]').forEach((sel) => (sel.onchange = () => {
+    const k = +sel.dataset.k, v = +sel.value;
+    // eine Figur gehört höchstens zu einem Sprite
+    if (v >= 0) imData.assign.forEach((b, j) => { if (b === v && j !== k) imData.assign[j] = -1; });
+    imData.assign[k] = v;
+    buildImport();
+  }));
+  // Erkannte Figuren als Übersicht
+  $('imBlobs').innerHTML = free ? imData.blobs.map((b, j) => {
+    const owner = imData.assign.indexOf(j);
+    return `<figure><div class="pv check"><img src="${imData.blobUrls[j]}" alt=""></div><figcaption>Figur ${j + 1}<br>${owner >= 0 ? esc(baseOf(man.sprites[owner].pfad)) : '<span class="w">frei</span>'}</figcaption></figure>`;
+  }).join('') : '';
 }
 $('imGrow').onchange = () => buildImport();
 $('imClean').onchange = () => buildImport();
+['imMode', 'imSize', 'imPal', 'imOutline'].forEach((id) => ($(id).onchange = () => buildImport()));
 
 // ---------- Bereinigung verlustbehafteter Bilder (JPG, Bilder ohne Alpha) ----------
 async function decodeOther(file) {

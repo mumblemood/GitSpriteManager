@@ -39,7 +39,7 @@ const shot=async(p,n)=>p.screenshot({path:'/tmp/shot_'+n+'.png'});
  const ed='/tmp/gsmedit';fs.rmSync(ed,{recursive:true,force:true});fs.mkdirSync(ed);
  fs.writeFileSync(ed+'/sheet.png',await PNG.encode(sheet));fs.writeFileSync(ed+'/sheet.json',JSON.stringify(man));
  // Import
- const inp=await p.$('#fileImport');await inp.uploadFile(ed+'/sheet.png',ed+'/sheet.json');
+ const imp=async()=>{await p.click('#btnImport');await p.waitForSelector('#dlgPick[open]');await (await p.$('#filePng')).uploadFile(ed+'/sheet.png');await (await p.$('#fileJson')).uploadFile(ed+'/sheet.json');await sleep(200);console.log('pick',await p.$eval('#pkPngName',e=>e.textContent),await p.$eval('#pkJsonName',e=>e.textContent));await p.click('#pkGo');};await imp();
  await p.waitForSelector('#dlgImport[open]',{timeout:15000});await sleep(800);
  console.log('imInfo',await p.$eval('#imInfo',e=>e.textContent));
  console.log('imItems',await p.$$eval('#imList .it b',es=>es.map(e=>e.textContent)));await shot(p,'3_import');
@@ -57,10 +57,13 @@ const shot=async(p,n)=>p.screenshot({path:'/tmp/shot_'+n+'.png'});
  console.log(gs(['show','main:packs/beispiel_pack/items/'+'sprites.meta.json']));
  console.log('pending after',await p.$eval('#pendCount',e=>e.textContent));
  // Re-Import desselben Sheets -> keine Bildänderung mehr erwartet (Konflikt-Hinweis bei sha)
- await inp.uploadFile(ed+'/sheet.png',ed+'/sheet.json');await p.waitForSelector('#dlgImport[open]');await sleep(800);
+ await imp();await p.waitForSelector('#dlgImport[open]');await sleep(800);
  console.log('reimport',await p.$eval('#imInfo',e=>e.textContent));
  await p.click('#imCancel');
  await p.click('button[data-dir="packs/beispiel_pack/items"]');await sleep(1200);await shot(p,'5_after');
+ await p.setViewport({width:400,height:800});await sleep(300);const c0=await p.$('.card');await c0.click();await sleep(400);
+ console.log('mobile detail open',await p.$eval('#detail',e=>getComputedStyle(e).display));await shot(p,'6_mobile');
+ await p.click('#dBack');await sleep(300);console.log('after back',await p.$eval('#detail',e=>getComputedStyle(e).display));
  console.log('errors',errs);
  await b.close();
 })().catch(e=>{console.error('FAIL',e);process.exit(1)});

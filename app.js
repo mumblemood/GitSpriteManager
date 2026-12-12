@@ -288,7 +288,7 @@ async function renderDetail() {
   const s = S.focus && S.sprites.get(S.focus);
   if (!s) { el.innerHTML = '<div class="empty">Wähle ein Sprite, um es anzusehen und zu beschreiben.</div>'; return; }
   const d = desc(s.path);
-  el.innerHTML = `<div class="big check"><img class="px" id="dImg" alt=""></div>
+  el.innerHTML = `<button class="back" id="dBack" aria-label="Detailansicht schließen">← Zurück</button><div class="big check"><img class="px" id="dImg" alt=""></div>
     <div class="zoom" role="group" aria-label="Zoom">${[0, 1, 2, 4, 8].map((z) => `<button data-z="${z}" class="${z === zoom ? 'primary' : ''}">${z ? z + '×' : 'Einpassen'}</button>`).join('')}</div>
     <h2>${esc(s.name)}</h2><div class="path">${esc(s.path)}</div><div class="path" id="dSize"></div>
     <label for="dDesc">Beschreibung</label><textarea id="dDesc" placeholder="Was zeigt das Bild, wofür wird es benutzt?">${esc(d.beschreibung)}</textarea>
@@ -317,6 +317,7 @@ async function renderDetail() {
     }
     renderCounts();
   };
+  $('dBack').onclick = closeDetail;
   $('dDesc').oninput = upd; $('dTags').oninput = upd;
   $('dDesc').onchange = () => { buildDirs(); renderFolders(); };
   $('dPick').onchange = (e) => { togglePick(s.path, e.target.checked); };
@@ -324,6 +325,14 @@ async function renderDetail() {
   if (rv) rv.onclick = () => { S.pendImg.delete(s.path); S.pendMeta.delete(s.path); buildDirs(); render(); };
   el.querySelectorAll('.zoom button').forEach((b) => (b.onclick = () => { zoom = +b.dataset.z; renderDetail(); }));
 }
+
+function closeDetail() {
+  document.querySelector('.card.focus')?.classList.remove('focus');
+  S.focus = null;
+  $('detail').classList.remove('open');
+  renderDetail();
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.focus && !document.querySelector('dialog[open]')) closeDetail(); });
 
 function togglePick(path, on) {
   if (on) S.picked.add(path); else S.picked.delete(path);
@@ -486,8 +495,20 @@ function download(name, b) {
 }
 
 // ---------- Import ----------
-$('btnImport').onclick = () => $('fileImport').click();
-$('fileImport').onchange = (e) => { importFiles([...e.target.files]); e.target.value = ''; };
+// Bild und Manifest getrennt wählen (auf Handys geht Mehrfachauswahl oft nicht)
+const pick = { png: null, json: null };
+function renderPick() {
+  $('pkPngName').textContent = pick.png ? pick.png.name : 'noch nicht gewählt';
+  $('pkJsonName').textContent = pick.json ? pick.json.name : 'noch nicht gewählt (optional, wenn das Manifest im PNG steckt)';
+  $('pkGo').disabled = !pick.png;
+}
+$('btnImport').onclick = () => { pick.png = pick.json = null; renderPick(); $('dlgPick').showModal(); };
+$('pkPng').onclick = () => $('filePng').click();
+$('pkJson').onclick = () => $('fileJson').click();
+$('filePng').onchange = (e) => { if (e.target.files[0]) pick.png = e.target.files[0]; e.target.value = ''; renderPick(); };
+$('fileJson').onchange = (e) => { if (e.target.files[0]) pick.json = e.target.files[0]; e.target.value = ''; renderPick(); };
+$('pkCancel').onclick = () => $('dlgPick').close();
+$('pkGo').onclick = () => { $('dlgPick').close(); importFiles([pick.png, pick.json].filter(Boolean)); };
 let dragN = 0;
 window.addEventListener('dragenter', (e) => { if (!S.head || !e.dataTransfer?.types.includes('Files')) return; dragN++; $('drop').style.display = 'flex'; });
 window.addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('drop').style.display = 'none'; } });
@@ -498,7 +519,7 @@ let imData = null;
 async function importFiles(files) {
   try {
     const pngF = files.find((f) => /\.png$/i.test(f.name) || f.type === 'image/png');
-    const jsonF = files.find((f) => /\.json$/i.test(f.name));
+    const jsonF = files.find((f) => f !== pngF && (/\.json$/i.test(f.name) || /json|text/.test(f.type))) || files.find((f) => f !== pngF);
     if (!pngF) throw new Error('Bitte das Sheet-PNG wählen (und am besten die .json dazu).');
     status('Lese Sheet …', '', 0);
     const sheet = await PNG.decode(new Uint8Array(await pngF.arrayBuffer()));

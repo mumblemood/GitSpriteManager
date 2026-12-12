@@ -1,0 +1,700 @@
+/* Sprite-Manager: Sprites in einem GitHub-Repo verwalten, als Sheet exportieren,
+   extern bearbeiten, wieder importieren und committen. */
+{
+'use strict';
+
+const META = 'sprites.meta.json';
+const META_FORMAT = 'gitspritemanager-meta/1';
+const SHEET_FORMAT = 'gitspritesheet/1';
+const PNG_KEY = 'gitspritesheet';
+const MAX_CARDS = 300;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const dirOf = (p) => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
+const baseOf = (p) => p.slice(p.lastIndexOf('/') + 1);
+const store = (() => { try { localStorage.setItem('_t', '1'); localStorage.removeItem('_t'); return localStorage; } catch { return null; } })();
+
+// ---------- Zustand ----------
+const S = {
+  cfg: { owner: 'mumblemood', repo: 'Crownfall', branch: 'main', root: 'packs/beispiel_pack', token: '', remember: false },
+  head: null,          // Commit-SHA, auf dem die Ansicht beruht
+  sprites: new Map(),  // pfad -> {path, sha, dir, name}
+  metas: new Map(),    // ordner -> {sha, data:{beschreibung, tags}-Map nach Dateiname}
+  dirs: [],            // [{dir, count, missing}]
+  cur: null,           // gewählter Ordner
+  focus: null,         // pfad im Detailfeld
+  picked: new Set(),
+  pendImg: new Map(),  // pfad -> {img, png, baseSha, isNew, conflict}
+  pendMeta: new Map(), // pfad -> {beschreibung, tags}
+  limit: MAX_CARDS,
+};
+
+function loadCfg() {
+  if (!store) return;
+  try {
+    const c = JSON.parse(store.getItem('gsm.cfg') || '{}');
+    Object.assign(S.cfg, c);
+    S.cfg.token = store.getItem('gsm.token') || sessionStorage.getItem('gsm.token') || '';
+  } catch {}
+}
+function saveCfg() {
+  if (!store) return;
+  const { token, ...rest } = S.cfg;
+  store.setItem('gsm.cfg', JSON.stringify(rest));
+  if (S.cfg.remember) store.setItem('gsm.token', token);
+  else { store.removeItem('gsm.token'); try { sessionStorage.setItem('gsm.token', token); } catch {} }
+}
+
+// ---------- Statusmeldung ----------
+let statusTimer;
+function status(msg, kind = '', ms = 4000) {
+  const el = $('status');
+  el.textContent = msg;
+  el.className = 'status ' + kind;
+  el.style.display = 'block';
+  clearTimeout(statusTimer);
+  if (ms) statusTimer = setTimeout(() => (el.style.display = 'none'), ms);
+}
+
+// ---------- GitHub ----------
+const API = window.GSM_API || 'https://api.github.com';
+let rateLeft = null;
+async function gh(path, opt = {}) {
+  const { raw, method = 'GET', body, allow404 } = opt;
+  const res = await fetch(API + path, {
+    method,
+    headers: {
+      Authorization: 'Bearer ' + S.cfg.token,
+      Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    cache: 'no-store',
+  });
+  rateLeft = res.headers.get('x-ratelimit-remaining') ?? rateLeft;
+  if (allow404 && res.status === 404) return null;
+  if (!res.ok) {
+    let m = res.status + ' ' + res.statusText;
+    try { m = (await res.json()).message || m; } catch {}
+    if (res.status === 401) m = 'Token ungültig oder abgelaufen (' + m + ')';
+    if (res.status === 403 || res.status === 404) m += ' (Prüfe Repo-Name und die Rechte des Tokens)';
+    throw new Error(m);
+  }
+  if (raw) return new Uint8Array(await res.arrayBuffer());
+  return res.status === 204 ? null : res.json();
+}
+const repoPath = () => `/repos/${encodeURIComponent(S.cfg.owner)}/${encodeURIComponent(S.cfg.repo)}`;
+const encPath = (p) => p.split('/').map(encodeURIComponent).join('/');
+
+// Begrenzte Parallelität
+function limiter(n) {
+  let active = 0;
+  const q = [];
+  const next = () => {
+    if (active >= n || !q.length) return;
+    active++;
+    const { fn, res, rej } = q.shift();
+    fn().then(res, rej).finally(() => { active--; next(); });
+  };
+  return (fn) => new Promise((res, rej) => { q.push({ fn, res, rej }); next(); });
+}
+const queue = limiter(8);
+
+// Blob-Cache: SHA -> Bytes. Inhalt zu einer SHA ändert sich nie, also auch in IndexedDB.
+const blobMem = new Map();
+const idb = new Promise((res) => {
+  try {
+    const r = indexedDB.open('gsm', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('blobs');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => res(null);
+  } catch { res(null); }
+});
+async function idbGet(k) {
+  const db = await idb; if (!db) return null;
+  return new Promise((res) => { try { const r = db.transaction('blobs').objectStore('blobs').get(k); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); } catch { res(null); } });
+}
+async function idbPut(k, v) {
+  const db = await idb; if (!db) return;
+  try { db.transaction('blobs', 'readwrite').objectStore('blobs').put(v, k); } catch {}
+}
+function blob(sha) {
+  if (!blobMem.has(sha)) {
+    const p = (async () => {
+      const c = await idbGet(sha);
+      if (c) return new Uint8Array(c);
+      const b = await queue(() => gh(`${repoPath()}/git/blobs/${sha}`, { raw: true }));
+      idbPut(sha, b);
+      return b;
+    })();
+    p.catch(() => blobMem.delete(sha));
+    blobMem.set(sha, p);
+  }
+  return blobMem.get(sha);
+}
+const urlMem = new Map();
+async function blobUrl(sha) {
+  if (!urlMem.has(sha)) urlMem.set(sha, URL.createObjectURL(new Blob([await blob(sha)], { type: 'image/png' })));
+  return urlMem.get(sha);
+}
+const imgUrl = (img) => PNG.encode(img).then((b) => URL.createObjectURL(new Blob([b], { type: 'image/png' })));
+
+// ---------- Laden ----------
+async function load() {
+  const { root } = S.cfg;
+  $('repoInfo').innerHTML = 'Lade <b>' + esc(S.cfg.owner + '/' + S.cfg.repo) + '</b> …';
+  const ref = await gh(`${repoPath()}/git/ref/heads/${encPath(S.cfg.branch)}`);
+  const head = ref.object.sha;
+  const commit = await gh(`${repoPath()}/git/commits/${head}`);
+  const tree = await gh(`${repoPath()}/git/trees/${commit.tree.sha}?recursive=1`);
+  const pre = root ? root.replace(/\/+$/, '') + '/' : '';
+  const sprites = new Map(), metaSha = new Map();
+  for (const e of tree.tree) {
+    if (e.type !== 'blob' || !e.path.startsWith(pre)) continue;
+    if (/\.png$/i.test(e.path)) sprites.set(e.path, { path: e.path, sha: e.sha, dir: dirOf(e.path), name: baseOf(e.path) });
+    else if (baseOf(e.path) === META) metaSha.set(dirOf(e.path), e.sha);
+  }
+  const metas = new Map();
+  await Promise.all([...metaSha].map(async ([dir, sha]) => {
+    try {
+      const j = JSON.parse(new TextDecoder().decode(await blob(sha)));
+      metas.set(dir, { sha, data: j.sprites || {} });
+    } catch (e) { status('Kaputte ' + META + ' in ' + dir + ': ' + e.message, 'err', 8000); metas.set(dir, { sha, data: {} }); }
+  }));
+  S.head = head; S.sprites = sprites; S.metas = metas;
+  for (const p of [...S.picked]) if (!sprites.has(p)) S.picked.delete(p);
+  if (S.focus && !sprites.has(S.focus)) S.focus = null;
+  buildDirs();
+  if (!S.cur || !S.dirs.some((d) => d.dir === S.cur)) S.cur = S.dirs[0]?.dir ?? null;
+  $('repoInfo').innerHTML = '<b>' + esc(S.cfg.owner + '/' + S.cfg.repo) + '</b> · ' + esc(S.cfg.branch) + ' · ' + sprites.size + ' Sprites · Stand ' + esc(head.slice(0, 7)) + (tree.truncated ? ' · <span style="color:var(--red)">Liste unvollständig</span>' : '');
+  ['btnSelAll', 'btnSelNone', 'btnImport'].forEach((b) => ($(b).disabled = false));
+  render();
+}
+
+function buildDirs() {
+  const m = new Map();
+  for (const s of S.sprites.values()) {
+    const d = m.get(s.dir) || { dir: s.dir, count: 0, missing: 0 };
+    d.count++;
+    if (!desc(s.path).beschreibung) d.missing++;
+    m.set(s.dir, d);
+  }
+  S.dirs = [...m.values()].sort((a, b) => a.dir.localeCompare(b.dir));
+}
+
+// Beschreibung eines Sprites (mit ungespeicherten Änderungen)
+function desc(path) {
+  if (S.pendMeta.has(path)) return S.pendMeta.get(path);
+  const m = S.metas.get(dirOf(path));
+  const e = m?.data[baseOf(path)];
+  return { beschreibung: e?.beschreibung || '', tags: e?.tags || [] };
+}
+function savedDesc(path) {
+  const e = S.metas.get(dirOf(path))?.data[baseOf(path)];
+  return { beschreibung: e?.beschreibung || '', tags: e?.tags || [] };
+}
+const sameDesc = (a, b) => a.beschreibung === b.beschreibung && JSON.stringify(a.tags) === JSON.stringify(b.tags);
+function setDesc(path, d) {
+  d = { beschreibung: (d.beschreibung || '').trim(), tags: (d.tags || []).map((t) => String(t).trim()).filter(Boolean) };
+  if (sameDesc(d, savedDesc(path))) S.pendMeta.delete(path); else S.pendMeta.set(path, d);
+}
+
+// ---------- Ansicht ----------
+function visible() {
+  const q = $('search').value.trim().toLowerCase();
+  const miss = $('onlyMissing').checked, sel = $('onlySel').checked;
+  let list = [...S.sprites.values()];
+  if (!q && !sel) list = list.filter((s) => s.dir === S.cur);
+  if (q) list = list.filter((s) => { const d = desc(s.path); return (s.path + ' ' + d.beschreibung + ' ' + d.tags.join(' ')).toLowerCase().includes(q); });
+  if (sel) list = list.filter((s) => S.picked.has(s.path));
+  if (miss) list = list.filter((s) => !desc(s.path).beschreibung);
+  return list.sort((a, b) => a.path.localeCompare(b.path, 'de', { numeric: true }));
+}
+
+function render() {
+  renderFolders(); renderGrid(); renderDetail(); renderCounts();
+}
+
+function renderFolders() {
+  const pre = S.cfg.root ? S.cfg.root.replace(/\/+$/, '') + '/' : '';
+  $('folders').innerHTML = S.dirs.map((d) => {
+    const rel = d.dir.startsWith(pre) ? d.dir.slice(pre.length) : d.dir;
+    const depth = rel ? rel.split('/').length - 1 : 0;
+    const label = rel ? rel.split('/').pop() : (d.dir || '/') ;
+    return `<button data-dir="${esc(d.dir)}" class="${d.dir === S.cur ? 'on' : ''}" style="padding-left:${12 + depth * 14}px" title="${esc(d.dir)}">${esc(label)}<span class="n">${d.missing ? `<span class="warn" title="ohne Beschreibung">${d.missing} offen · </span>` : ''}${d.count}</span></button>`;
+  }).join('') || '<div class="empty">Keine Ordner</div>';
+}
+
+let io;
+function renderGrid() {
+  const g = $('grid');
+  if (!S.head) {
+    g.innerHTML = `<div class="welcome"><h2>Sprites bündeln, bearbeiten, zurückspielen</h2>
+      <p>Verbinde die App mit dem GitHub-Repo deines Spiels. Danach kannst du jedes Bild beschreiben und ausgewählte Bilder als ein Sheet exportieren.</p>
+      <div class="steps"><div><b>1 · Auswählen</b>Ordner durchsuchen, Sprites anhaken, Beschreibungen pflegen.</div><div><b>2 · Bearbeiten</b>Sheet-PNG in Aseprite oder Photoshop bearbeiten, Raster unverändert lassen.</div><div><b>3 · Zurückspielen</b>Sheet und .json importieren, Änderungen prüfen, committen.</div></div>
+      <button class="primary" id="welcomeConnect">Mit GitHub verbinden</button></div>`;
+    $('welcomeConnect').onclick = openConnect;
+    return;
+  }
+  const list = visible();
+  const q = $('search').value.trim();
+  $('viewTitle').textContent = q ? `Suche: ${q}` : $('onlySel').checked ? 'Auswahl' : (S.cur || '/');
+  if (io) io.disconnect();
+  io = new IntersectionObserver((es) => {
+    for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); loadThumb(e.target); }
+  }, { root: g, rootMargin: '300px' });
+  const shown = list.slice(0, S.limit);
+  g.innerHTML = shown.map((s) => {
+    const d = desc(s.path);
+    const chg = S.pendImg.has(s.path) || S.pendMeta.has(s.path);
+    return `<div class="card${s.path === S.focus ? ' focus' : ''}${S.picked.has(s.path) ? ' picked' : ''}" data-path="${esc(s.path)}">
+      <input type="checkbox" aria-label="auswählen" ${S.picked.has(s.path) ? 'checked' : ''}>
+      ${chg ? '<span class="dot" title="ungespeicherte Änderung"></span>' : ''}
+      <div class="th check"><img class="px" alt=""></div>
+      <div class="nm" title="${esc(s.path)}">${esc(s.name)}</div>
+      <div class="ds ${d.beschreibung ? '' : 'none'}">${esc(d.beschreibung || 'keine Beschreibung')}</div></div>`;
+  }).join('') + (list.length > shown.length ? `<button class="more" id="more">Weitere ${list.length - shown.length} anzeigen</button>` : '')
+    + (list.length ? '' : '<div class="empty" style="grid-column:1/-1">Keine Sprites gefunden.</div>');
+  g.querySelectorAll('.card').forEach((c) => io.observe(c));
+  const more = $('more');
+  if (more) more.onclick = () => { S.limit += MAX_CARDS; renderGrid(); };
+}
+
+async function loadThumb(card) {
+  const p = card.dataset.path, img = card.querySelector('img');
+  try {
+    const pend = S.pendImg.get(p);
+    img.src = pend ? (pend.url ||= await imgUrl(pend.img)) : await blobUrl(S.sprites.get(p).sha);
+  } catch (e) { img.alt = '⚠'; img.title = e.message; }
+}
+
+function renderCounts() {
+  $('selInfo').textContent = S.picked.size + ' ausgewählt';
+  $('btnExport').disabled = !S.picked.size;
+  const n = S.pendImg.size + S.pendMeta.size;
+  $('pendCount').textContent = n;
+  $('btnChanges').disabled = !n;
+}
+
+let zoom = 0;
+async function renderDetail() {
+  const el = $('detail');
+  const s = S.focus && S.sprites.get(S.focus);
+  if (!s) { el.innerHTML = '<div class="empty">Wähle ein Sprite, um es anzusehen und zu beschreiben.</div>'; return; }
+  const d = desc(s.path);
+  el.innerHTML = `<div class="big check"><img class="px" id="dImg" alt=""></div>
+    <div class="zoom" role="group" aria-label="Zoom">${[0, 1, 2, 4, 8].map((z) => `<button data-z="${z}" class="${z === zoom ? 'primary' : ''}">${z ? z + '×' : 'Einpassen'}</button>`).join('')}</div>
+    <h2>${esc(s.name)}</h2><div class="path">${esc(s.path)}</div><div class="path" id="dSize"></div>
+    <label for="dDesc">Beschreibung</label><textarea id="dDesc" placeholder="Was zeigt das Bild, wofür wird es benutzt?">${esc(d.beschreibung)}</textarea>
+    <label for="dTags">Tags (durch Komma getrennt)</label><input type="text" id="dTags" value="${esc(d.tags.join(', '))}">
+    <label class="row"><input type="checkbox" id="dPick" ${S.picked.has(s.path) ? 'checked' : ''}> Für das Sheet auswählen</label>
+    ${S.pendImg.has(s.path) || S.pendMeta.has(s.path) ? '<div class="pending"><p>Dieses Sprite hat ungespeicherte Änderungen.</p><button id="dRevert">Änderungen verwerfen</button></div>' : ''}`;
+  const im = $('dImg');
+  const pend = S.pendImg.get(s.path);
+  im.onload = () => {
+    $('dSize').textContent = im.naturalWidth + ' × ' + im.naturalHeight + ' px';
+    if (zoom) { im.style.width = im.naturalWidth * zoom + 'px'; im.style.maxWidth = 'none'; im.style.maxHeight = 'none'; im.parentElement.style.overflow = 'auto'; }
+    else { im.style.width = Math.min(im.naturalWidth * 8, 290) + 'px'; }
+  };
+  try { im.src = pend ? (pend.url ||= await imgUrl(pend.img)) : await blobUrl(s.sha); } catch (e) { status(e.message, 'err'); }
+  const upd = () => {
+    setDesc(s.path, { beschreibung: $('dDesc').value, tags: $('dTags').value.split(',') });
+    const card = document.querySelector(`.card[data-path="${CSS.escape(s.path)}"]`);
+    if (card) {
+      const nd = desc(s.path), ds = card.querySelector('.ds');
+      ds.textContent = nd.beschreibung || 'keine Beschreibung';
+      ds.classList.toggle('none', !nd.beschreibung);
+      const has = S.pendImg.has(s.path) || S.pendMeta.has(s.path);
+      const dot = card.querySelector('.dot');
+      if (has && !dot) card.insertAdjacentHTML('afterbegin', '<span class="dot" title="ungespeicherte Änderung"></span>');
+      if (!has && dot) dot.remove();
+    }
+    renderCounts();
+  };
+  $('dDesc').oninput = upd; $('dTags').oninput = upd;
+  $('dDesc').onchange = () => { buildDirs(); renderFolders(); };
+  $('dPick').onchange = (e) => { togglePick(s.path, e.target.checked); };
+  const rv = $('dRevert');
+  if (rv) rv.onclick = () => { S.pendImg.delete(s.path); S.pendMeta.delete(s.path); buildDirs(); render(); };
+  el.querySelectorAll('.zoom button').forEach((b) => (b.onclick = () => { zoom = +b.dataset.z; renderDetail(); }));
+}
+
+function togglePick(path, on) {
+  if (on) S.picked.add(path); else S.picked.delete(path);
+  const card = document.querySelector(`.card[data-path="${CSS.escape(path)}"]`);
+  if (card) { card.classList.toggle('picked', on); card.querySelector('input').checked = on; }
+  renderCounts();
+}
+
+// ---------- Ereignisse ----------
+$('folders').onclick = (e) => {
+  const b = e.target.closest('button[data-dir]');
+  if (!b) return;
+  S.cur = b.dataset.dir; S.limit = MAX_CARDS;
+  $('search').value = ''; $('onlySel').checked = false;
+  renderFolders(); renderGrid();
+};
+$('grid').onclick = (e) => {
+  const c = e.target.closest('.card');
+  if (!c) return;
+  const p = c.dataset.path;
+  if (e.target.matches('input[type=checkbox]')) { togglePick(p, e.target.checked); if (p === S.focus) renderDetail(); return; }
+  if (e.shiftKey || e.ctrlKey || e.metaKey) { togglePick(p, !S.picked.has(p)); return; }
+  document.querySelector('.card.focus')?.classList.remove('focus');
+  c.classList.add('focus');
+  S.focus = p; renderDetail();
+  $('detail').classList.add('open');
+};
+let searchT;
+$('search').oninput = () => { clearTimeout(searchT); searchT = setTimeout(() => { S.limit = MAX_CARDS; renderGrid(); }, 200); };
+$('onlyMissing').onchange = () => renderGrid();
+$('onlySel').onchange = () => renderGrid();
+$('btnSelAll').onclick = () => { visible().slice(0, S.limit).forEach((s) => S.picked.add(s.path)); renderGrid(); renderCounts(); };
+$('btnSelNone').onclick = () => { S.picked.clear(); renderGrid(); renderCounts(); renderDetail(); };
+window.addEventListener('beforeunload', (e) => { if (S.pendImg.size || S.pendMeta.size) { e.preventDefault(); e.returnValue = ''; } });
+
+// ---------- Verbindung ----------
+function openConnect() {
+  const c = S.cfg;
+  $('cfOwner').value = c.owner; $('cfRepo').value = c.repo; $('cfBranch').value = c.branch;
+  $('cfRoot').value = c.root; $('cfToken').value = c.token; $('cfRemember').checked = c.remember;
+  $('dlgConnect').showModal();
+}
+$('btnConnect').onclick = openConnect;
+$('dlgConnect').addEventListener('close', async () => {
+  if ($('dlgConnect').returnValue !== 'ok') return;
+  Object.assign(S.cfg, {
+    owner: $('cfOwner').value.trim(), repo: $('cfRepo').value.trim(), branch: $('cfBranch').value.trim(),
+    root: $('cfRoot').value.trim().replace(/^\/+|\/+$/g, ''), token: $('cfToken').value.trim(), remember: $('cfRemember').checked,
+  });
+  saveCfg();
+  await connect();
+});
+async function connect() {
+  try { status('Lade Repository …', '', 0); await load(); status('Verbunden.', 'ok', 2000); }
+  catch (e) { $('repoInfo').textContent = 'Nicht verbunden'; status('Fehler beim Laden: ' + e.message, 'err', 10000); }
+}
+
+// ---------- Export ----------
+function layout(items, o) {
+  const gap = o.gap;
+  if (o.mode === 'grid') {
+    const cw = Math.max(o.cellW || 0, ...items.map((i) => i.w));
+    const ch = Math.max(o.cellH || 0, ...items.map((i) => i.h));
+    const cols = o.cols || Math.max(1, Math.round(Math.sqrt(items.length * ch / cw)) || 1);
+    const rows = Math.ceil(items.length / cols);
+    const pos = items.map((it, k) => {
+      const cx = gap + (k % cols) * (cw + gap), cy = gap + Math.floor(k / cols) * (ch + gap);
+      const ox = o.align === 'tl' ? 0 : Math.floor((cw - it.w) / 2);
+      const oy = o.align === 'tl' ? 0 : o.align === 'bc' ? ch - it.h : Math.floor((ch - it.h) / 2);
+      return { x: cx + ox, y: cy + oy, cell: { x: cx, y: cy, w: cw, h: ch } };
+    });
+    return { W: gap + cols * (cw + gap), H: gap + rows * (ch + gap), pos, cw, ch, cols };
+  }
+  // Kompakt in Zeilen: nach Höhe sortiert, Reihenfolge im Manifest bleibt erhalten
+  const area = items.reduce((s, i) => s + (i.w + gap) * (i.h + gap), 0);
+  const maxW = Math.max(...items.map((i) => i.w));
+  const target = Math.max(maxW + 2 * gap, Math.ceil(Math.sqrt(area * 1.15)));
+  const order = items.map((_, k) => k).sort((a, b) => items[b].h - items[a].h || items[b].w - items[a].w);
+  const pos = new Array(items.length);
+  let x = gap, y = gap, rowH = 0, W = 0;
+  for (const k of order) {
+    const it = items[k];
+    if (x + it.w + gap > target && x > gap) { x = gap; y += rowH + gap; rowH = 0; }
+    pos[k] = { x, y, cell: { x, y, w: it.w, h: it.h } };
+    x += it.w + gap; rowH = Math.max(rowH, it.h); W = Math.max(W, x);
+  }
+  return { W, H: y + rowH + gap, pos };
+}
+
+let exData = null;
+async function openExport() {
+  const paths = [...S.picked].filter((p) => S.sprites.has(p)).sort((a, b) => a.localeCompare(b, 'de', { numeric: true }));
+  if (!paths.length) return;
+  status('Lade ' + paths.length + ' Bilder …', '', 0);
+  try {
+    const items = await Promise.all(paths.map(async (p) => {
+      const pend = S.pendImg.get(p);
+      const img = pend ? pend.img : await PNG.decode(await blob(S.sprites.get(p).sha));
+      return { path: p, img, w: img.width, h: img.height, sha: S.sprites.get(p).sha, edited: !!pend };
+    }));
+    exData = { items };
+    const sizes = new Set(items.map((i) => i.w + '×' + i.h));
+    $('exMode').value = sizes.size === 1 ? 'grid' : 'rows';
+    const dirs = new Set(paths.map(dirOf));
+    const name = (dirs.size === 1 ? baseOf([...dirs][0]) : 'sprites') + '_' + new Date().toLocaleDateString('sv').replaceAll('-', '');
+    $('exName').value = 'sheet_' + name;
+    $('status').style.display = 'none';
+    updateExport();
+    $('dlgExport').showModal();
+  } catch (e) { status('Export fehlgeschlagen: ' + e.message, 'err', 10000); }
+}
+function exOpts() {
+  return {
+    mode: $('exMode').value, align: $('exAlign').value, gap: Math.max(0, +$('exGap').value || 0),
+    cellW: +$('exCellW').value || 0, cellH: +$('exCellH').value || 0, cols: +$('exCols').value || 0,
+  };
+}
+async function updateExport() {
+  const { items } = exData, o = exOpts();
+  $('exAlign').disabled = $('exCellW').disabled = $('exCellH').disabled = $('exCols').disabled = o.mode !== 'grid';
+  const L = layout(items, o);
+  const sheet = PNG.blank(L.W, L.H);
+  items.forEach((it, k) => PNG.blit(it.img, 0, 0, it.w, it.h, sheet, L.pos[k].x, L.pos[k].y));
+  exData.L = L; exData.sheet = sheet; exData.o = o;
+  const edited = items.filter((i) => i.edited).length;
+  $('exInfo').textContent = `${items.length} Sprites · Sheet ${L.W} × ${L.H} px` + (L.cw ? ` · Zelle ${L.cw} × ${L.ch}, ${L.cols} Spalten` : '') + (edited ? ` · ${edited} mit ungespeicherten Änderungen` : '');
+  const url = await imgUrl(sheet);
+  const z = Math.max(1, Math.min(4, Math.floor(700 / L.W)));
+  $('exPreview').innerHTML = `<img class="px" src="${url}" style="width:${L.W * z}px" alt="Vorschau">`;
+}
+['exMode', 'exAlign', 'exCellW', 'exCellH', 'exCols', 'exGap'].forEach((id) => ($(id).oninput = updateExport));
+$('btnExport').onclick = openExport;
+$('exCancel').onclick = () => $('dlgExport').close();
+$('exGo').onclick = async () => {
+  const { items, L, sheet, o } = exData;
+  const fname = ($('exName').value.trim() || 'sheet').replace(/[\\/:*?"<>|]+/g, '_');
+  const manifest = {
+    format: SHEET_FORMAT,
+    erstellt: new Date().toISOString(),
+    bild: fname + '.png',
+    quelle: { repo: S.cfg.owner + '/' + S.cfg.repo, branch: S.cfg.branch, commit: S.head },
+    raster: { anordnung: o.mode, abstand: o.gap, ...(L.cw ? { zellbreite: L.cw, zellhoehe: L.ch, spalten: L.cols, ausrichtung: o.align } : {}), breite: L.W, hoehe: L.H },
+    sprites: items.map((it, k) => {
+      const d = desc(it.path), p = L.pos[k];
+      return { pfad: it.path, x: p.x, y: p.y, breite: it.w, hoehe: it.h, zelle: { x: p.cell.x, y: p.cell.y, breite: p.cell.w, hoehe: p.cell.h }, blob: it.edited ? null : it.sha, beschreibung: d.beschreibung, tags: d.tags };
+    }),
+  };
+  const json = JSON.stringify(manifest, null, 2);
+  const png = await PNG.encode(sheet, { [PNG_KEY]: json });
+  download(fname + '.png', new Blob([png], { type: 'image/png' }));
+  setTimeout(() => download(fname + '.json', new Blob([json + '\n'], { type: 'application/json' })), 400);
+  $('dlgExport').close();
+  status('Sheet und Manifest heruntergeladen.', 'ok');
+};
+function download(name, b) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(b); a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+// ---------- Import ----------
+$('btnImport').onclick = () => $('fileImport').click();
+$('fileImport').onchange = (e) => { importFiles([...e.target.files]); e.target.value = ''; };
+let dragN = 0;
+window.addEventListener('dragenter', (e) => { if (!S.head || !e.dataTransfer?.types.includes('Files')) return; dragN++; $('drop').style.display = 'flex'; });
+window.addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('drop').style.display = 'none'; } });
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => { e.preventDefault(); dragN = 0; $('drop').style.display = 'none'; if (S.head) importFiles([...e.dataTransfer.files]); });
+
+let imData = null;
+async function importFiles(files) {
+  try {
+    const pngF = files.find((f) => /\.png$/i.test(f.name) || f.type === 'image/png');
+    const jsonF = files.find((f) => /\.json$/i.test(f.name));
+    if (!pngF) throw new Error('Bitte das Sheet-PNG wählen (und am besten die .json dazu).');
+    status('Lese Sheet …', '', 0);
+    const sheet = await PNG.decode(new Uint8Array(await pngF.arrayBuffer()));
+    let man;
+    if (jsonF) man = JSON.parse(await jsonF.text());
+    else if (sheet.texts[PNG_KEY]) man = JSON.parse(sheet.texts[PNG_KEY]);
+    else throw new Error('Kein Manifest gefunden. Wähle das PNG zusammen mit der passenden .json-Datei.');
+    if (man.format !== SHEET_FORMAT || !Array.isArray(man.sprites)) throw new Error('Unbekanntes Manifest-Format.');
+    const warn = [];
+    const src = S.cfg.owner + '/' + S.cfg.repo;
+    if (man.quelle?.repo && man.quelle.repo.toLowerCase() !== src.toLowerCase()) warn.push(`Das Sheet stammt aus ${man.quelle.repo}, verbunden ist ${src}.`);
+    if (man.raster && (man.raster.breite !== sheet.width || man.raster.hoehe !== sheet.height)) warn.push(`Das Bild ist ${sheet.width} × ${sheet.height} px groß, exportiert wurde ${man.raster.breite} × ${man.raster.hoehe}. Positionen könnten verschoben sein.`);
+    imData = { sheet, man, warn, name: pngF.name };
+    await buildImport();
+    $('status').style.display = 'none';
+    $('dlgImport').showModal();
+  } catch (e) { status('Import fehlgeschlagen: ' + e.message, 'err', 10000); }
+}
+
+async function buildImport() {
+  const { sheet, man, warn } = imData;
+  const grow = $('imGrow').checked;
+  const rows = [];
+  for (const sp of man.sprites) {
+    const r = { path: sp.pfad, notes: [] };
+    try {
+      if (!sp.pfad || !/\.png$/i.test(sp.pfad)) throw new Error('ungültiger Pfad');
+      let x = sp.x, y = sp.y, w = sp.breite, h = sp.hoehe;
+      if (grow && sp.zelle) {
+        const c = sp.zelle;
+        const cell = PNG.crop(sheet, c.x, c.y, Math.min(c.breite, sheet.width - c.x), Math.min(c.hoehe, sheet.height - c.y));
+        const bb = PNG.bbox(cell);
+        if (bb) {
+          const x0 = Math.min(x, c.x + bb.x), y0 = Math.min(y, c.y + bb.y);
+          const x1 = Math.max(x + w, c.x + bb.x + bb.w), y1 = Math.max(y + h, c.y + bb.y + bb.h);
+          if (x0 !== x || y0 !== y || x1 !== x + w || y1 !== y + h) r.notes.push(`Größe ${w}×${h} → ${x1 - x0}×${y1 - y0}` + (x0 < x || y0 < y ? ', Ursprung verschoben' : ''));
+          x = x0; y = y0; w = x1 - x0; h = y1 - y0;
+        }
+      }
+      if (x < 0 || y < 0 || x + w > sheet.width || y + h > sheet.height) throw new Error('liegt außerhalb des Bildes');
+      r.img = PNG.crop(sheet, x, y, w, h);
+      const cur = S.sprites.get(sp.pfad);
+      r.isNew = !cur;
+      r.baseSha = cur?.sha || null;
+      if (cur && sp.blob && sp.blob !== cur.sha) { r.conflict = true; r.notes.push('Im Repo seit dem Export geändert'); }
+      const pend = S.pendImg.get(sp.pfad);
+      const before = pend ? pend.img : cur ? await PNG.decode(await blob(cur.sha)) : null;
+      r.before = before;
+      r.imgChanged = !before || !PNG.same(before, r.img);
+      if (r.isNew) r.notes.push('Neue Datei');
+      const nd = { beschreibung: (sp.beschreibung || '').trim(), tags: (sp.tags || []).map(String).map((t) => t.trim()).filter(Boolean) };
+      r.desc = nd;
+      r.oldDesc = desc(sp.pfad);
+      r.descChanged = !sameDesc(nd, r.oldDesc);
+    } catch (e) { r.error = e.message; }
+    rows.push(r);
+  }
+  imData.rows = rows;
+  const changed = rows.filter((r) => !r.error && (r.imgChanged || r.descChanged));
+  const errs = rows.filter((r) => r.error);
+  $('imInfo').innerHTML = esc(`${imData.name}: ${rows.length} Sprites im Manifest, ${changed.length} geändert, ${rows.length - changed.length - errs.length} unverändert` + (errs.length ? `, ${errs.length} fehlerhaft` : '') + '.')
+    + warn.map((w) => `<br><span style="color:var(--gold)">${esc(w)}</span>`).join('');
+  const list = [...changed, ...errs];
+  const urls = await Promise.all(list.map(async (r) => [r.before ? await imgUrl(r.before) : '', r.img ? await imgUrl(r.img) : '']));
+  $('imList').innerHTML = list.map((r, k) => {
+    const i = rows.indexOf(r);
+    const what = [r.imgChanged && 'Bild', r.descChanged && 'Beschreibung'].filter(Boolean).join(' + ');
+    return `<div class="it"><input type="checkbox" data-i="${i}" ${r.error ? 'disabled' : 'checked'} aria-label="übernehmen">
+      <div class="pv check">${urls[k][0] ? `<img class="px" src="${urls[k][0]}" alt="vorher">` : ''}</div><span>→</span>
+      <div class="pv check">${urls[k][1] ? `<img class="px" src="${urls[k][1]}" alt="nachher">` : ''}</div>
+      <div class="t"><b>${esc(r.path)}</b>${r.error ? `<span class="w">Fehler: ${esc(r.error)}</span>` : `<span>${esc(what)}</span>`}
+      ${r.notes.map((n) => `<br><span class="w">${esc(n)}</span>`).join('')}
+      ${r.descChanged ? `<br><span class="old">${esc(r.oldDesc.beschreibung || '(leer)')}</span><br><span>${esc(r.desc.beschreibung || '(leer)')}${r.desc.tags.length ? ' · ' + esc(r.desc.tags.join(', ')) : ''}</span>` : ''}</div></div>`;
+  }).join('') || '<div class="empty">Keine Änderungen gegenüber dem Repo gefunden.</div>';
+  $('imGo').disabled = !changed.length;
+}
+$('imGrow').onchange = () => buildImport();
+$('imCancel').onclick = () => $('dlgImport').close();
+$('imGo').onclick = async () => {
+  let n = 0;
+  for (const cb of $('imList').querySelectorAll('input[data-i]:checked')) {
+    const r = imData.rows[+cb.dataset.i];
+    if (r.imgChanged) {
+      const old = S.pendImg.get(r.path);
+      if (old?.url) URL.revokeObjectURL(old.url);
+      S.pendImg.set(r.path, { img: r.img, isNew: r.isNew, conflict: r.conflict, baseSha: r.baseSha });
+      if (r.isNew && !S.sprites.has(r.path)) S.sprites.set(r.path, { path: r.path, sha: null, dir: dirOf(r.path), name: baseOf(r.path), isNew: true });
+    }
+    if (r.descChanged) setDesc(r.path, r.desc);
+    n++;
+  }
+  $('dlgImport').close();
+  buildDirs(); render();
+  status(n + ' Änderungen vorgemerkt. Über „Änderungen“ committen.', 'ok', 6000);
+};
+
+// ---------- Commit ----------
+async function openCommit() {
+  const items = [...new Set([...S.pendImg.keys(), ...S.pendMeta.keys()])].sort();
+  const urls = await Promise.all(items.map(async (p) => {
+    const pi = S.pendImg.get(p);
+    if (!pi) return ['', ''];
+    const sp = S.sprites.get(p);
+    return [sp?.sha ? await blobUrl(sp.sha) : '', pi.url ||= await imgUrl(pi.img)];
+  }));
+  $('cmList').innerHTML = items.map((p, k) => {
+    const pi = S.pendImg.get(p), pm = S.pendMeta.get(p);
+    const what = [pi && (pi.isNew ? 'neues Bild' : 'Bild'), pm && 'Beschreibung'].filter(Boolean).join(' + ');
+    return `<div class="it"><input type="checkbox" data-p="${esc(p)}" checked aria-label="auswählen">
+      <div class="pv check">${urls[k][0] ? `<img class="px" src="${urls[k][0]}" alt="vorher">` : ''}</div><span>${pi ? '→' : ''}</span>
+      <div class="pv check">${urls[k][1] ? `<img class="px" src="${urls[k][1]}" alt="nachher">` : ''}</div>
+      <div class="t"><b>${esc(p)}</b><span>${esc(what)}</span>${pi?.conflict ? '<br><span class="w">Im Repo seit dem Export geändert, wird überschrieben</span>' : ''}
+      ${pm ? `<br><span>${esc(pm.beschreibung || '(leer)')}</span>` : ''}</div></div>`;
+  }).join('');
+  const ni = S.pendImg.size, nm = S.pendMeta.size;
+  $('cmMsg').value = 'Sprites: ' + [ni && `${ni} Bild${ni > 1 ? 'er' : ''} aktualisiert`, nm && `${nm} Beschreibung${nm > 1 ? 'en' : ''}`].filter(Boolean).join(', ');
+  $('cmBranch').value = S.cfg.branch;
+  $('dlgCommit').showModal();
+}
+$('btnChanges').onclick = openCommit;
+$('cmCancel').onclick = () => $('dlgCommit').close();
+const cmChecked = () => [...$('cmList').querySelectorAll('input[data-p]:checked')].map((c) => c.dataset.p);
+$('cmDiscard').onclick = () => {
+  for (const p of cmChecked()) {
+    S.pendImg.delete(p); S.pendMeta.delete(p);
+    const sp = S.sprites.get(p);
+    if (sp?.isNew) S.sprites.delete(p);
+  }
+  $('dlgCommit').close(); buildDirs(); render();
+};
+$('cmGo').onclick = async () => {
+  const paths = cmChecked();
+  if (!paths.length) return;
+  const msg = $('cmMsg').value.trim() || 'Sprites aktualisiert';
+  const target = $('cmBranch').value.trim() || S.cfg.branch;
+  $('cmGo').disabled = true;
+  try {
+    const R = repoPath();
+    status('Commit wird vorbereitet …', '', 0);
+    // Ziel-Branch bestimmen, ggf. anlegen
+    let ref = await gh(`${R}/git/ref/heads/${encPath(target)}`, { allow404: true });
+    if (!ref) {
+      const base = await gh(`${R}/git/ref/heads/${encPath(S.cfg.branch)}`);
+      ref = await gh(`${R}/git/refs`, { method: 'POST', body: { ref: 'refs/heads/' + target, sha: base.object.sha } });
+    }
+    const parent = ref.object.sha;
+    const pc = await gh(`${R}/git/commits/${parent}`);
+    const entries = [];
+    const toB64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
+    const imgs = paths.filter((p) => S.pendImg.has(p));
+    let done = 0;
+    await Promise.all(imgs.map((p) => queue(async () => {
+      const png = await PNG.encode(S.pendImg.get(p).img);
+      const b = await gh(`${R}/git/blobs`, { method: 'POST', body: { content: toB64(png), encoding: 'base64' } });
+      entries.push({ path: p, mode: '100644', type: 'blob', sha: b.sha });
+      status(`Lade Bilder hoch … ${++done}/${imgs.length}`, '', 0);
+    })));
+    // Beschreibungen: aktuelle Meta-Datei am Ziel lesen und nur geänderte Einträge setzen
+    const byDir = new Map();
+    for (const p of paths.filter((p) => S.pendMeta.has(p))) {
+      if (!byDir.has(dirOf(p))) byDir.set(dirOf(p), []);
+      byDir.get(dirOf(p)).push(p);
+    }
+    for (const [dir, ps] of byDir) {
+      const mp = (dir ? dir + '/' : '') + META;
+      const cur = await gh(`${R}/contents/${encPath(mp)}?ref=${parent}`, { raw: true, allow404: true });
+      let data = { format: META_FORMAT, sprites: {} };
+      if (cur) { data = JSON.parse(new TextDecoder().decode(cur)); data.sprites ||= {}; }
+      for (const p of ps) {
+        const d = S.pendMeta.get(p), k = baseOf(p);
+        const e = { ...(data.sprites[k] || {}) };
+        if (d.beschreibung) e.beschreibung = d.beschreibung; else delete e.beschreibung;
+        if (d.tags.length) e.tags = d.tags; else delete e.tags;
+        if (Object.keys(e).length) data.sprites[k] = e; else delete data.sprites[k];
+      }
+      const sorted = {};
+      Object.keys(data.sprites).sort((a, b) => a.localeCompare(b, 'de', { numeric: true })).forEach((k) => (sorted[k] = data.sprites[k]));
+      const out = { format: META_FORMAT, ...data, sprites: sorted };
+      entries.push({ path: mp, mode: '100644', type: 'blob', content: JSON.stringify(out, null, 2) + '\n' });
+    }
+    status('Erzeuge Commit …', '', 0);
+    const tree = await gh(`${R}/git/trees`, { method: 'POST', body: { base_tree: pc.tree.sha, tree: entries } });
+    const c = await gh(`${R}/git/commits`, { method: 'POST', body: { message: msg, tree: tree.sha, parents: [parent] } });
+    await gh(`${R}/git/refs/heads/${encPath(target)}`, { method: 'PATCH', body: { sha: c.sha, force: false } });
+    for (const p of paths) { S.pendImg.delete(p); S.pendMeta.delete(p); }
+    $('dlgCommit').close();
+    if (target !== S.cfg.branch) { S.cfg.branch = target; saveCfg(); }
+    await load();
+    status(`Commit ${c.sha.slice(0, 7)} auf ${target} erstellt.`, 'ok', 8000);
+  } catch (e) {
+    status('Commit fehlgeschlagen: ' + e.message + '. Nichts wurde verändert, deine Änderungen sind noch da.', 'err', 0);
+  } finally { $('cmGo').disabled = false; }
+};
+$('status').onclick = () => ($('status').style.display = 'none');
+
+// ---------- Start ----------
+loadCfg();
+render();
+if (S.cfg.token) connect();
+
+// Für Tests
+window.GSM = { S, layout, load, desc, setDesc };
+}

@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sprite-Manager</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#14121c;--panel:#1d1a28;--panel2:#262236;--line:#36304a;
+  --ink:#ece8f4;--mute:#9a93ad;--gold:#f0b94a;--gold2:#ffd57e;--red:#ff6b6b;--green:#7ed99a;
+  --check1:#2b2738;--check2:#332e43;
+}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
+h1,h2,h3{font-family:"Pixelify Sans",Inter,sans-serif;font-weight:700;margin:0;line-height:1.1}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer;min-height:38px}
+button:hover{border-color:var(--gold)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+button.primary{background:var(--gold);color:#1d1408;border-color:var(--gold);font-weight:600}
+button.primary:hover{background:var(--gold2)}
+button:disabled{opacity:.45;cursor:default}
+button.ghost{background:none;border-color:transparent}
+input[type=text],input[type=password],input[type=number],input[type=search],select,textarea{background:#110f18;border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;font-size:15px}
+textarea{resize:vertical;min-height:90px}
+label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+label.row{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px;margin:8px 0}
+.check{background-color:var(--check1);background-image:linear-gradient(45deg,var(--check2) 25%,transparent 25%,transparent 75%,var(--check2) 75%),linear-gradient(45deg,var(--check2) 25%,transparent 25%,transparent 75%,var(--check2) 75%);background-size:16px 16px;background-position:0 0,8px 8px}
+img.px{image-rendering:pixelated;image-rendering:crisp-edges}
+
+/* Kopf */
+header{height:60px;display:flex;align-items:center;gap:16px;padding:0 18px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:26px;color:var(--gold);display:flex;align-items:center;gap:10px}
+header .repo{color:var(--mute);font-size:14px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header .repo b{color:var(--ink);font-weight:600}
+.pill{background:var(--gold);color:#1d1408;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:700;margin-left:6px}
+
+/* Aufbau */
+.app{display:grid;grid-template-columns:270px minmax(0,1fr) 330px;height:calc(100% - 60px)}
+aside{border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;overflow:hidden}
+aside .tools{padding:12px;border-bottom:1px solid var(--line)}
+.folders{overflow:auto;padding:6px 0;flex:1}
+.folders button{display:flex;width:100%;border:0;border-radius:0;background:none;text-align:left;padding:5px 12px;min-height:30px;font-size:14px;gap:6px;align-items:center}
+.folders button:hover{background:var(--panel2)}
+.folders button.on{background:var(--panel2);color:var(--gold);box-shadow:inset 3px 0 var(--gold)}
+.folders .n{margin-left:auto;color:var(--mute);font-size:12px}
+.folders .warn{color:var(--gold);font-size:11px}
+main{display:flex;flex-direction:column;overflow:hidden}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}
+.bar .title{font-family:"Pixelify Sans";font-size:20px;margin-right:auto}
+.bar .sel{color:var(--mute);font-size:14px}
+.grid{flex:1;overflow:auto;padding:16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px;align-content:start;grid-auto-rows:max-content}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;cursor:pointer;position:relative;display:flex;flex-direction:column}
+.card:hover{border-color:#5a5175}
+.card.focus{border-color:var(--gold)}
+.card.picked{box-shadow:0 0 0 2px var(--gold)}
+.card .th{height:112px;flex:none;display:flex;align-items:center;justify-content:center;padding:6px}
+.card .th img{max-width:100%;max-height:100%}
+.card .nm{padding:6px 8px 0;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .ds{padding:0 8px 8px;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .ds.none{color:var(--gold);opacity:.8}
+.card input{position:absolute;top:6px;left:6px;width:20px;height:20px;accent-color:var(--gold)}
+.card .dot{position:absolute;top:8px;right:8px;width:10px;height:10px;border-radius:50%;background:var(--gold)}
+.more{grid-column:1/-1;justify-self:center}
+
+/* Details */
+.detail{border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:16px}
+.detail .big{border-radius:10px;min-height:180px;display:flex;align-items:center;justify-content:center;padding:12px;margin-bottom:12px}
+.detail .big img{max-width:100%;max-height:260px}
+.detail .path{font-size:12px;color:var(--mute);word-break:break-all}
+.detail h2{font-size:22px;margin:4px 0}
+.zoom{display:flex;gap:4px;margin-top:6px}
+.zoom button{min-height:30px;padding:2px 10px;font-size:13px}
+.empty{color:var(--mute);text-align:center;padding:40px 16px}
+.pending{margin-top:18px;padding:12px;border:1px dashed var(--gold);border-radius:10px}
+.pending p{margin:0 0 8px;font-size:14px}
+
+/* Dialoge */
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:0;width:min(760px,94vw);max-height:90vh}
+dialog::backdrop{background:#07060bcc}
+dialog form,dialog .in{padding:20px 22px}
+dialog h2{font-size:24px;color:var(--gold);margin-bottom:8px}
+dialog .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
+dialog .note{font-size:13px;color:var(--mute)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0 14px}
+.rev{max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:10px}
+.rev .it{display:grid;grid-template-columns:28px 76px 20px 76px minmax(0,1fr);gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
+.rev .it:last-child{border-bottom:0}
+.rev .it .pv{width:76px;height:64px;display:flex;align-items:center;justify-content:center;border-radius:6px}
+.rev .it .pv img{max-width:100%;max-height:100%}
+.rev .it .t{font-size:13px}
+.rev .it .t b{display:block;word-break:break-all}
+.rev .it .t span{color:var(--mute)}
+.rev .it .t .w{color:var(--gold)}
+.rev .it .t .old{text-decoration:line-through;color:var(--mute)}
+.sheetpv{max-height:300px;overflow:auto;border-radius:10px;margin-top:10px;padding:8px}
+.status{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 16px;font-size:14px;max-width:90vw;display:none;z-index:10}
+.status.err{border-color:var(--red);color:#ffd0d0}
+.status.ok{border-color:var(--green)}
+.drop{position:fixed;inset:0;background:#14121ce6;border:4px dashed var(--gold);display:none;align-items:center;justify-content:center;font:700 32px "Pixelify Sans";color:var(--gold);z-index:20}
+.welcome{grid-column:1/-1;max-width:560px;margin:40px auto;text-align:center}
+.welcome h2{font-size:34px;color:var(--gold);margin-bottom:12px}
+.welcome p{color:var(--mute)}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:24px 0;text-align:left}
+.steps div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;font-size:13px;color:var(--mute)}
+.steps b{display:block;color:var(--ink);font-size:14px;margin-bottom:4px}
+@media(max-width:1100px){.app{grid-template-columns:230px minmax(0,1fr)}.detail{display:none}.detail.open{display:block;position:fixed;right:0;top:60px;bottom:0;width:min(360px,100vw);z-index:5;box-shadow:-10px 0 30px #0008}}
+@media(max-width:700px){body{overflow:auto}.app{grid-template-columns:1fr;height:auto}aside{max-height:40vh}.grid{overflow:visible}.steps{grid-template-columns:1fr}header .repo{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1><svg width="26" height="22" viewBox="0 0 13 11" shape-rendering="crispEdges" aria-hidden="true"><path fill="#f0b94a" d="M0 2h1v1h1v1h1V2h1v1h1V1h1V0h1v1h1v2h1V2h1v2h1V3h1V2h1v9H0z"/><path fill="#14121c" d="M3 7h1v1H3zm3 0h1v1H6zm3 0h1v1H9z"/></svg>Sprite-Manager</h1>
+  <div class="repo" id="repoInfo">Nicht verbunden</div>
+  <button id="btnChanges" disabled>Änderungen<span class="pill" id="pendCount">0</span></button>
+  <button id="btnConnect">Verbindung</button>
+</header>
+
+<div class="app">
+  <aside>
+    <div class="tools">
+      <input type="search" id="search" placeholder="Name oder Beschreibung suchen">
+      <label class="row"><input type="checkbox" id="onlyMissing"> Nur ohne Beschreibung</label>
+      <label class="row"><input type="checkbox" id="onlySel"> Nur Auswahl</label>
+    </div>
+    <div class="folders" id="folders"></div>
+  </aside>
+
+  <main>
+    <div class="bar">
+      <div class="title" id="viewTitle">Sprites</div>
+      <span class="sel" id="selInfo">0 ausgewählt</span>
+      <button id="btnSelAll" disabled>Alle sichtbaren wählen</button>
+      <button id="btnSelNone" disabled>Auswahl leeren</button>
+      <button id="btnExport" class="primary" disabled>Sheet exportieren</button>
+      <button id="btnImport" disabled>Sheet importieren</button>
+      <input type="file" id="fileImport" accept=".png,.json,image/png,application/json" multiple hidden>
+    </div>
+    <div class="grid" id="grid"></div>
+  </main>
+
+  <section class="detail" id="detail"><div class="empty">Wähle ein Sprite, um es anzusehen und zu beschreiben.</div></section>
+</div>
+
+<!-- Verbindung -->
+<dialog id="dlgConnect"><form method="dialog" id="formConnect">
+  <h2>Mit GitHub verbinden</h2>
+  <p class="note">Die App spricht direkt mit der GitHub-API. Dein Token bleibt in diesem Browser und geht nur an api.github.com.</p>
+  <div class="cols">
+    <div><label for="cfOwner">Besitzer</label><input type="text" id="cfOwner" required></div>
+    <div><label for="cfRepo">Repository</label><input type="text" id="cfRepo" required></div>
+    <div><label for="cfBranch">Branch</label><input type="text" id="cfBranch" required></div>
+    <div><label for="cfRoot">Ordner (leer = ganzes Repo)</label><input type="text" id="cfRoot"></div>
+  </div>
+  <label for="cfToken">Token (Fine-grained, Recht „Contents: Read and write“ für das Repo)</label>
+  <input type="password" id="cfToken" autocomplete="off" required>
+  <p class="note"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener" style="color:var(--gold)">Neues Token auf GitHub anlegen</a></p>
+  <label class="row"><input type="checkbox" id="cfRemember"> Token in diesem Browser merken</label>
+  <div class="acts"><button value="cancel" formnovalidate>Abbrechen</button><button class="primary" value="ok">Verbinden</button></div>
+</form></dialog>
+
+<!-- Export -->
+<dialog id="dlgExport"><div class="in">
+  <h2>Sprite-Sheet exportieren</h2>
+  <p class="note" id="exInfo"></p>
+  <div class="cols">
+    <div><label for="exMode">Anordnung</label>
+      <select id="exMode"><option value="grid">Festes Raster</option><option value="rows">Kompakt in Zeilen</option></select></div>
+    <div><label for="exAlign">Ausrichtung in der Zelle</label>
+      <select id="exAlign"><option value="tl">Oben links</option><option value="bc">Unten mittig (Füße)</option><option value="c">Mittig</option></select></div>
+    <div><label for="exCellW">Zellbreite (leer = automatisch)</label><input type="number" id="exCellW" min="1"></div>
+    <div><label for="exCellH">Zellhöhe (leer = automatisch)</label><input type="number" id="exCellH" min="1"></div>
+    <div><label for="exCols">Spalten (leer = automatisch)</label><input type="number" id="exCols" min="1"></div>
+    <div><label for="exGap">Abstand in px</label><input type="number" id="exGap" min="0" value="2"></div>
+  </div>
+  <label for="exName">Dateiname</label><input type="text" id="exName">
+  <div class="sheetpv check" id="exPreview"></div>
+  <p class="note">Du bekommst zwei Dateien: das Bild und die Manifest-Datei (.json) mit Positionen und Beschreibungen. Das Manifest steckt zusätzlich im PNG, geht aber beim Speichern in vielen Programmen verloren. Bewahre die .json-Datei also auf.</p>
+  <div class="acts"><button id="exCancel">Abbrechen</button><button class="primary" id="exGo">Herunterladen</button></div>
+</div></dialog>
+
+<!-- Import -->
+<dialog id="dlgImport"><div class="in">
+  <h2>Sheet importieren</h2>
+  <p class="note" id="imInfo"></p>
+  <label class="row"><input type="checkbox" id="imGrow"> Größenänderung erlauben: Inhalt, der über den alten Rand hinaus in die Zelle reicht, vergrößert das Sprite</label>
+  <div class="rev" id="imList"></div>
+  <div class="acts"><button id="imCancel">Abbrechen</button><button class="primary" id="imGo">Übernehmen</button></div>
+</div></dialog>
+
+<!-- Änderungen / Commit -->
+<dialog id="dlgCommit"><div class="in">
+  <h2>Änderungen committen</h2>
+  <div class="rev" id="cmList"></div>
+  <label for="cmMsg">Commit-Nachricht</label><input type="text" id="cmMsg">
+  <label for="cmBranch">Ziel-Branch (neuer Name legt einen Branch an)</label><input type="text" id="cmBranch">
+  <div class="acts"><button id="cmDiscard">Ausgewählte verwerfen</button><button id="cmCancel">Schließen</button><button class="primary" id="cmGo">Commit</button></div>
+</div></dialog>
+
+<div class="status" id="status"></div>
+<div class="drop" id="drop">Sheet hier ablegen</div>
+
+<script src="png.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

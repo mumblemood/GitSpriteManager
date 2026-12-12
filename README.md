@@ -1,0 +1,63 @@
+# GitSpriteManager
+
+Webapp zum Verwalten der Pixelart-Sprites eines Spiels, die in einem GitHub-Repo liegen.
+
+1. **Durchsuchen und beschreiben:** Ordner ansehen, jedem Bild eine Beschreibung und Tags geben.
+2. **Exportieren:** Ausgewählte Sprites zu einem Sprite-Sheet (PNG) bündeln, dazu ein Manifest (`.json`).
+3. **Extern bearbeiten:** Das Sheet in Aseprite, Photoshop usw. bearbeiten. Positionen nicht verschieben.
+4. **Importieren:** Sheet und Manifest wieder laden. Die App schneidet jedes Sprite heraus, vergleicht es pixelgenau mit dem Repo und zeigt nur echte Änderungen.
+5. **Committen:** Alle Änderungen landen als ein Commit im Repo, auf Wunsch auf einem neuen Branch.
+
+Die App ist eine statische Seite ohne Server: `index.html`, `app.js`, `png.js`. Sie läuft über GitHub Pages oder direkt per Doppelklick auf `index.html`.
+
+## Zugriff
+
+Die App braucht ein Fine-grained Personal Access Token
+([anlegen](https://github.com/settings/personal-access-tokens/new)):
+Repository access nur für das Spiel-Repo, Permission **Contents: Read and write**.
+Das Token bleibt im Browser und wird nur an `api.github.com` geschickt.
+
+## Dateiformate
+
+### Beschreibungen: `sprites.meta.json` (eine pro Ordner)
+
+```json
+{
+  "format": "gitspritemanager-meta/1",
+  "sprites": {
+    "barde.png": { "beschreibung": "Wandernder Barde, Dorf Birkenfeld", "tags": ["figur", "npc"] }
+  }
+}
+```
+
+Schlüssel ist der Dateiname im selben Ordner. Bilder ohne Eintrag gelten als „ohne Beschreibung“.
+
+### Sheet-Manifest (`sheet_….json`)
+
+```json
+{
+  "format": "gitspritesheet/1",
+  "bild": "sheet_items_20261212.png",
+  "quelle": { "repo": "mumblemood/Crownfall", "branch": "main", "commit": "…" },
+  "raster": { "anordnung": "grid", "abstand": 2, "zellbreite": 32, "zellhoehe": 32, "spalten": 8, "breite": 274, "hoehe": 106 },
+  "sprites": [
+    { "pfad": "packs/beispiel_pack/items/ring.png", "x": 2, "y": 2, "breite": 32, "hoehe": 32,
+      "zelle": { "x": 2, "y": 2, "breite": 32, "hoehe": 32 },
+      "blob": "<git-sha beim Export>", "beschreibung": "…", "tags": ["…"] }
+  ]
+}
+```
+
+- `x/y/breite/hoehe`: wo das Sprite im Sheet liegt. Beim Import wird genau dieser Ausschnitt gelesen.
+- `zelle`: der Platz, der dem Sprite zusteht. Mit „Größenänderung erlauben“ darf Inhalt in die ganze Zelle wachsen.
+- `blob`: Git-SHA beim Export. Hat sich die Datei im Repo seitdem geändert, warnt der Import.
+- Beschreibungen und Tags im Manifest dürfen extern geändert werden; sie fließen beim Import mit ein.
+- Ein neuer Eintrag mit unbekanntem `pfad` legt beim Commit eine neue Datei an.
+- Das Manifest steckt zusätzlich als `iTXt`-Chunk (`gitspritesheet`) im PNG. Grafikprogramme verwerfen es oft beim Speichern, die `.json` ist die verlässliche Quelle.
+
+## Technik
+
+- PNGs werden ohne Canvas gelesen und geschrieben, damit halbtransparente Pixel exakt erhalten bleiben (geprüft an allen Bildern von Crownfall).
+- Vollständig transparente Pixel gelten beim Vergleich als gleich, egal welche Farbe sie tragen.
+- Bilder werden nach Git-SHA im Browser (IndexedDB) zwischengespeichert.
+- Commits laufen über die Git-Data-API: Blobs, Tree, Commit, Ref-Update. Scheitert ein Schritt, bleibt das Repo unverändert.

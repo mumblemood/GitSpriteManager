@@ -55,6 +55,10 @@ Schlüssel ist der Dateiname im selben Ordner. Bilder ohne Eintrag gelten als �
 - Ein neuer Eintrag mit unbekanntem `pfad` legt beim Commit eine neue Datei an.
 - Das Manifest steckt zusätzlich als `iTXt`-Chunk (`gitspritesheet`) im PNG. Grafikprogramme verwerfen es oft beim Speichern, die `.json` ist die verlässliche Quelle.
 
+## Gemini-Gem
+
+[docs/gemini-gem-prompt.md](docs/gemini-gem-prompt.md) enthält die Anweisungen für einen Gemini-Gem, der Sheets und Manifeste im Stil von Crownfall bearbeitet und beschreibt.
+
 ## Technik
 
 - PNGs werden ohne Canvas gelesen und geschrieben, damit halbtransparente Pixel exakt erhalten bleiben (geprüft an allen Bildern von Crownfall).

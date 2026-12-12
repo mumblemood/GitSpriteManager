@@ -483,6 +483,7 @@ $('exGo').onclick = async () => {
   const json = JSON.stringify(manifest, null, 2);
   const png = await PNG.encode(sheet, { [PNG_KEY]: json });
   download(fname + '.png', new Blob([png], { type: 'image/png' }));
+  rememberManifest(fname, json);
   setTimeout(() => download(fname + '.json', new Blob([json + '\n'], { type: 'application/json' })), 400);
   $('dlgExport').close();
   status('Sheet und Manifest heruntergeladen.', 'ok');
@@ -496,19 +497,51 @@ function download(name, b) {
 
 // ---------- Import ----------
 // Bild und Manifest getrennt wählen (auf Handys geht Mehrfachauswahl oft nicht)
-const pick = { png: null, json: null };
+// Exportierte Manifeste merkt sich der Browser, damit beim Import keine JSON-Datei gesucht werden muss.
+// (Bilder aus Gemini kommen als JPG ohne Metadaten zurück, das eingebettete Manifest ist dann weg.)
+const MAN_KEY = 'gsm.manifests', MAN_MAX = 30;
+function storedManifests() { try { return JSON.parse(store?.getItem(MAN_KEY) || '[]'); } catch { return []; } }
+function rememberManifest(name, json) {
+  if (!store) return;
+  let list = storedManifests().filter((m) => m.name !== name);
+  list.unshift({ name, at: Date.now(), json });
+  list = list.slice(0, MAN_MAX);
+  // bei vollem Speicher ältere verwerfen
+  while (list.length) { try { store.setItem(MAN_KEY, JSON.stringify(list)); break; } catch { list.pop(); } }
+}
+const pick = { png: null, json: null, stored: -1 };
 function renderPick() {
+  const list = storedManifests();
   $('pkPngName').textContent = pick.png ? pick.png.name : 'noch nicht gewählt';
-  $('pkJsonName').textContent = pick.json ? pick.json.name : 'noch nicht gewählt (optional, wenn das Manifest im PNG steckt)';
+  // Vorauswahl: Manifest, dessen Name im Bildnamen steckt, sonst das neueste
+  if (pick.stored === -2 && list.length) {
+    const n = (pick.png?.name || '').toLowerCase();
+    const hit = list.findIndex((m) => n.includes(m.name.toLowerCase()));
+    pick.stored = hit >= 0 ? hit : 0;
+  }
+  $('pkList').innerHTML = list.map((m, i) => {
+    let cnt = '';
+    try { cnt = JSON.parse(m.json).sprites.length + ' Sprites · '; } catch {}
+    const d = new Date(m.at);
+    return `<label class="row"><input type="radio" name="pkMan" value="${i}" ${!pick.json && pick.stored === i ? 'checked' : ''}> <span><b>${esc(m.name)}</b><br><span class="note">${cnt}exportiert ${esc(d.toLocaleDateString('de-DE'))} ${esc(d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }))}${i === 0 ? ' · neuestes' : ''}</span></span></label>`;
+  }).join('') || '<p class="note">In diesem Browser wurde noch kein Sheet exportiert. Wähle die JSON-Datei.</p>';
+  $('pkList').querySelectorAll('input[name=pkMan]').forEach((r) => (r.onchange = () => { pick.stored = +r.value; pick.json = null; renderPick(); }));
+  $('pkJsonName').textContent = pick.json ? pick.json.name : list.length ? 'oder eine andere Datei wählen' : 'noch nicht gewählt (optional, wenn das Manifest im PNG steckt)';
   $('pkGo').disabled = !pick.png;
 }
-$('btnImport').onclick = () => { pick.png = pick.json = null; renderPick(); $('dlgPick').showModal(); };
+$('btnImport').onclick = () => { pick.png = pick.json = null; pick.stored = -2; renderPick(); $('dlgPick').showModal(); };
 $('pkPng').onclick = () => $('filePng').click();
 $('pkJson').onclick = () => $('fileJson').click();
-$('filePng').onchange = (e) => { if (e.target.files[0]) pick.png = e.target.files[0]; e.target.value = ''; renderPick(); };
+$('filePng').onchange = (e) => { if (e.target.files[0]) { pick.png = e.target.files[0]; if (!pick.json) pick.stored = -2; } e.target.value = ''; renderPick(); };
 $('fileJson').onchange = (e) => { if (e.target.files[0]) pick.json = e.target.files[0]; e.target.value = ''; renderPick(); };
 $('pkCancel').onclick = () => $('dlgPick').close();
-$('pkGo').onclick = () => { $('dlgPick').close(); importFiles([pick.png, pick.json].filter(Boolean)); };
+$('pkGo').onclick = () => {
+  $('dlgPick').close();
+  let json = pick.json;
+  const m = !json && storedManifests()[pick.stored];
+  if (m) json = new File([m.json], m.name + '.json', { type: 'application/json' });
+  importFiles([pick.png, json].filter(Boolean));
+};
 let dragN = 0;
 window.addEventListener('dragenter', (e) => { if (!S.head || !e.dataTransfer?.types.includes('Files')) return; dragN++; $('drop').style.display = 'flex'; });
 window.addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('drop').style.display = 'none'; } });

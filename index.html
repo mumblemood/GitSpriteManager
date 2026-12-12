@@ -81,6 +81,7 @@ main{display:flex;flex-direction:column;overflow:hidden}
 .blobs{display:flex;gap:8px;overflow-x:auto;padding:8px 0}.blobs figure{margin:0;flex:none;width:84px;font-size:12px;text-align:center;color:var(--mute)}.blobs figcaption{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.blobs .pv{height:84px;display:flex;align-items:center;justify-content:center;border-radius:6px}.blobs img{max-width:100%;max-height:100%}.blobs .w,.rev .w{color:var(--gold)}
 .rev select{margin-top:4px;width:auto;max-width:100%;padding:4px 8px;font-size:13px}
 [hidden]{display:none!important}
+.pklist{max-height:34vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:2px 12px;margin-top:6px}.pklist label.row{align-items:flex-start;margin:10px 0}.pklist input{margin-top:4px}
 .empty{color:var(--mute);text-align:center;padding:40px 16px}
 .pending{margin-top:18px;padding:12px;border:1px dashed var(--gold);border-radius:10px}
 .pending p{margin:0 0 8px;font-size:14px}
@@ -194,9 +195,11 @@ dialog .note{font-size:13px;color:var(--mute)}
 <!-- Import: Dateien wählen -->
 <dialog id="dlgPick"><div class="in">
   <h2>Sheet importieren</h2>
-  <p class="note">Wähle das bearbeitete Bild und die dazugehörige Manifest-Datei (.json), nacheinander.</p>
+  <p class="note">Wähle das bearbeitete Bild. Das passende Manifest kennt die App vom Export, du musst nur prüfen, ob das richtige Sheet markiert ist.</p>
   <div class="pk"><button id="pkPng">1 · Bild wählen (PNG, notfalls JPG)</button><span id="pkPngName"></span></div>
-  <div class="pk"><button id="pkJson">2 · Manifest (JSON) wählen</button><span id="pkJsonName"></span></div>
+  <p class="note" style="margin:14px 0 0">2 · Manifest: zuletzt exportierte Sheets (neueste zuerst)</p>
+  <div class="pklist" id="pkList"></div>
+  <div class="pk"><button id="pkJson">Andere JSON-Datei wählen</button><span id="pkJsonName"></span></div>
   <div class="acts"><button id="pkCancel">Abbrechen</button><button class="primary" id="pkGo">Weiter</button></div>
 </div></dialog>
 

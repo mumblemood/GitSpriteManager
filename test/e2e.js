@@ -39,7 +39,7 @@ const shot=async(p,n)=>p.screenshot({path:'/tmp/shot_'+n+'.png'});
  const ed='/tmp/gsmedit';fs.rmSync(ed,{recursive:true,force:true});fs.mkdirSync(ed);
  fs.writeFileSync(ed+'/sheet.png',await PNG.encode(sheet));fs.writeFileSync(ed+'/sheet.json',JSON.stringify(man));
  // Import
- const imp=async()=>{await p.click('#btnImport');await p.waitForSelector('#dlgPick[open]');await (await p.$('#filePng')).uploadFile(ed+'/sheet.png');await (await p.$('#fileJson')).uploadFile(ed+'/sheet.json');await sleep(200);console.log('pick',await p.$eval('#pkPngName',e=>e.textContent),await p.$eval('#pkJsonName',e=>e.textContent));await p.click('#pkGo');};await imp();
+ const imp=async()=>{await p.click('#btnImport');await p.waitForSelector('#dlgPick[open]');await (await p.$('#filePng')).uploadFile(ed+'/sheet.png');await sleep(200);console.log('pick',await p.$eval('#pkPngName',e=>e.textContent),await p.$eval('#pkList',e=>e.innerText.replace(/\s+/g,' ')),await p.$eval('#pkList input:checked',e=>e.value));await p.click('#pkGo');};await imp();
  await p.waitForSelector('#dlgImport[open]',{timeout:15000});await sleep(800);
  console.log('imInfo',await p.$eval('#imInfo',e=>e.textContent));
  console.log('imItems',await p.$$eval('#imList .it b',es=>es.map(e=>e.textContent)));await shot(p,'3_import');

@@ -82,6 +82,7 @@ main{display:flex;flex-direction:column;overflow:hidden}
 .rev select{margin-top:4px;width:auto;max-width:100%;padding:4px 8px;font-size:13px}
 [hidden]{display:none!important}
 .pklist{max-height:34vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:2px 12px;margin-top:6px}.pklist label.row{align-items:flex-start;margin:10px 0}.pklist input{margin-top:4px}
+.sz{border-collapse:collapse;width:100%}.sz th,.sz td{padding:4px 6px;text-align:left;font-size:14px}.sz input{width:80px}
 .empty{color:var(--mute);text-align:center;padding:40px 16px}
 .pending{margin-top:18px;padding:12px;border:1px dashed var(--gold);border-radius:10px}
 .pending p{margin:0 0 8px;font-size:14px}
@@ -126,6 +127,7 @@ dialog .note{font-size:13px;color:var(--mute)}
   <h1><svg width="26" height="22" viewBox="0 0 13 11" shape-rendering="crispEdges" aria-hidden="true"><path fill="#f0b94a" d="M0 2h1v1h1v1h1V2h1v1h1V1h1V0h1v1h1v2h1V2h1v2h1V3h1V2h1v9H0z"/><path fill="#14121c" d="M3 7h1v1H3zm3 0h1v1H6zm3 0h1v1H9z"/></svg>Sprite-Manager</h1>
   <div class="repo" id="repoInfo">Nicht verbunden</div>
   <button id="btnChanges" disabled>Änderungen<span class="pill" id="pendCount">0</span></button>
+  <button id="btnSizes">Größen</button>
   <button id="btnConnect">Verbindung</button>
 </header>
 
@@ -186,10 +188,23 @@ dialog .note{font-size:13px;color:var(--mute)}
     <div><label for="exCols">Spalten (leer = automatisch)</label><input type="number" id="exCols" min="1"></div>
     <div><label for="exGap">Abstand in px</label><input type="number" id="exGap" min="0" value="2"></div>
   </div>
+  <label class="row"><input type="checkbox" id="exGuide"> Für KI-Bearbeitung vorbereiten: Figuren auf Zielhöhe, Zielrahmen und einfarbiger Hintergrund</label>
+  <div class="cols only-guide">
+    <div><label for="exBg">Hintergrundfarbe (darf in keiner Figur vorkommen)</label><input type="color" id="exBg" value="#ff00ff"></div>
+    <div><label>&nbsp;</label><button id="exSizes" type="button">Größentabelle</button></div>
+  </div>
   <label for="exName">Dateiname</label><input type="text" id="exName">
   <div class="sheetpv check" id="exPreview"></div>
   <p class="note">Du bekommst zwei Dateien: das Bild und die Manifest-Datei (.json) mit Positionen und Beschreibungen. Das Manifest steckt zusätzlich im PNG, geht aber beim Speichern in vielen Programmen verloren. Bewahre die .json-Datei also auf.</p>
   <div class="acts"><button id="exCancel">Abbrechen</button><button class="primary" id="exGo">Herunterladen</button></div>
+</div></dialog>
+
+<!-- Größentabelle -->
+<dialog id="dlgSizes"><div class="in">
+  <h2>Feste Figurengrößen</h2>
+  <p class="note">Sichtbare Höhe der Figur in Pixeln (Scheitel bis Fußsohle). Erwachsene wie im Spiel, Kind etwa × 0,62, Greis etwa × 0,94. Gilt für diesen Browser.</p>
+  <div class="scroll"><table class="sz"><thead><tr><th>Rasse</th><th>Erwachsen</th><th>Kind</th><th>Greis</th></tr></thead><tbody id="szBody"></tbody></table></div>
+  <div class="acts"><button id="szReset">Standardwerte</button><button id="szCancel">Abbrechen</button><button class="primary" id="szSave">Speichern</button></div>
 </div></dialog>
 
 <!-- Import: Dateien wählen -->
@@ -208,8 +223,8 @@ dialog .note{font-size:13px;color:var(--mute)}
   <h2>Sheet importieren</h2>
   <p class="note" id="imInfo"></p>
   <div class="cols">
-    <div><label for="imMode">Lesart</label><select id="imMode"><option value="raster">Raster: Positionen aus dem Manifest</option><option value="frei">Frei: Figuren automatisch erkennen</option></select></div>
-    <div class="only-free"><label for="imSize">Größe</label><select id="imSize"><option value="orig">Wie das alte Sprite</option><option value="raster">Erkanntes Pixelraster (neue Größe)</option></select></div>
+    <div><label for="imMode">Lesart</label><select id="imMode"><option value="rahmen">Zielrahmen (Export für KI)</option><option value="raster">Raster: Positionen aus dem Manifest</option><option value="frei">Frei: Figuren automatisch erkennen</option></select></div>
+    <div class="only-free"><label for="imSize">Größe</label><select id="imSize"><option value="ziel">Zielhöhe aus der Größentabelle</option><option value="orig">Wie das alte Sprite</option><option value="raster">Erkanntes Pixelraster (neue Größe)</option></select></div>
     <div class="only-free"><label for="imPal">Farben</label><select id="imPal"><option value="neu">Aus dem neuen Bild (32 Farben)</option><option value="orig">Palette des alten Sprites</option></select></div>
   </div>
   <label class="row only-free"><input type="checkbox" id="imOutline"> Dunklen 1-px-Umriss ergänzen</label>

@@ -188,20 +188,57 @@ function buildDirs() {
   S.dirs = [...m.values()].sort((a, b) => a.dir.localeCompare(b.dir));
 }
 
+// ---------- Rasse, Alter, feste Figurengrößen ----------
+const RASSEN = [['mensch', 'Mensch'], ['untot', 'Untote'], ['halbelf', 'Halbelf'], ['elf', 'Elf'], ['zwerg', 'Zwerg'], ['goblin', 'Goblin'],
+  ['halbork', 'Halbork'], ['ork', 'Ork'], ['echse', 'Echsenvolk'], ['oger', 'Oger'], ['troll', 'Troll'], ['frei', 'Frei (keine feste Größe)']];
+const ALTER = [['erwachsen', 'Erwachsen'], ['kind', 'Kind'], ['greis', 'Greis']];
+// Sichtbare Höhe in Pixeln: [erwachsen, kind, greis]. Erwachsene wie im Spiel (rassen.gd HOEHE), Kind × 0,62, Greis × 0,94
+const SIZES_DEFAULT = { mensch: [50, 31, 47], untot: [50, 31, 47], halbelf: [51, 32, 48], elf: [52, 32, 49], zwerg: [40, 25, 38], goblin: [34, 21, 32],
+  halbork: [54, 33, 51], ork: [56, 35, 53], echse: [56, 35, 53], oger: [68, 42, 64], troll: [68, 42, 64] };
+function sizes() {
+  let own = {};
+  try { own = JSON.parse(store?.getItem('gsm.sizes') || '{}'); } catch {}
+  return { ...SIZES_DEFAULT, ...own };
+}
+const isFigure = (path) => /(^|\/)figuren\//.test(path) && !/\/deko\//.test(path);
+// Vorschlag aus dem Dateinamen, wie das Spiel es macht (rassen.gd BILD)
+function guessRace(path) {
+  if (!isFigure(path)) return 'frei';
+  const n = path.toLowerCase();
+  const rules = [['monster_', 'frei'], ['waechter_', 'frei'], ['zucht/', 'frei'], ['drache', 'frei'], ['zwerg', 'zwerg'], ['dunkelelf', 'elf'], ['halbelf', 'halbelf'], ['elf', 'elf'], ['echse', 'echse'], ['goblin', 'goblin'],
+    ['halbork', 'halbork'], ['oger', 'oger'], ['troll', 'troll'], ['ork', 'ork'], ['daemon', 'frei'], ['imp', 'frei'], ['seraph', 'frei'], ['geist', 'frei'],
+    ['golem', 'frei'], ['waechter_', 'frei'], ['monster_', 'frei'], ['zucht/', 'frei'], ['hirsch', 'frei'], ['spinne', 'frei'], ['wolf', 'frei'], ['keiler', 'frei'],
+    ['adler', 'frei'], ['rabe', 'frei'], ['falke', 'frei'], ['pferd', 'frei'], ['skarabaeus', 'frei'], ['hufspur', 'frei'], ['knochendrache', 'frei'],
+    ['sandmumie', 'untot'], ['ghul', 'untot'], ['knochen', 'untot'], ['grabwaechter', 'untot'], ['todesritter', 'untot'], ['untot', 'untot']];
+  for (const [k, r] of rules) if (n.includes(k)) return r;
+  return 'mensch';
+}
+function guessAge(path) {
+  const n = baseOf(path).toLowerCase();
+  if (/kind|junges|jung_|maedchen|knabe/.test(n)) return 'kind';
+  if (/^alte_|_alte|greis|aeltest|grossmutter|grossvater|opa|oma/.test(n)) return 'greis';
+  return 'erwachsen';
+}
+function figInfo(path) {
+  const d = desc(path);
+  const rasse = d.rasse || guessRace(path), alter = d.alter || guessAge(path);
+  const t = sizes()[rasse];
+  return { rasse, alter, hoehe: t ? t[{ erwachsen: 0, kind: 1, greis: 2 }[alter] ?? 0] : null, vorschlag: !d.rasse || !d.alter };
+}
+
 // Beschreibung eines Sprites (mit ungespeicherten Änderungen)
+const normDesc = (e) => ({ beschreibung: e?.beschreibung || '', tags: e?.tags || [], rasse: e?.rasse || '', alter: e?.alter || '' });
 function desc(path) {
   if (S.pendMeta.has(path)) return S.pendMeta.get(path);
-  const m = S.metas.get(dirOf(path));
-  const e = m?.data[baseOf(path)];
-  return { beschreibung: e?.beschreibung || '', tags: e?.tags || [] };
+  return normDesc(S.metas.get(dirOf(path))?.data[baseOf(path)]);
 }
 function savedDesc(path) {
-  const e = S.metas.get(dirOf(path))?.data[baseOf(path)];
-  return { beschreibung: e?.beschreibung || '', tags: e?.tags || [] };
+  return normDesc(S.metas.get(dirOf(path))?.data[baseOf(path)]);
 }
-const sameDesc = (a, b) => a.beschreibung === b.beschreibung && JSON.stringify(a.tags) === JSON.stringify(b.tags);
+const sameDesc = (a, b) => a.beschreibung === b.beschreibung && JSON.stringify(a.tags) === JSON.stringify(b.tags) && (a.rasse || '') === (b.rasse || '') && (a.alter || '') === (b.alter || '');
 function setDesc(path, d) {
-  d = { beschreibung: (d.beschreibung || '').trim(), tags: (d.tags || []).map((t) => String(t).trim()).filter(Boolean) };
+  const old = desc(path);
+  d = { beschreibung: (d.beschreibung ?? old.beschreibung).trim(), tags: (d.tags ?? old.tags).map((t) => String(t).trim()).filter(Boolean), rasse: d.rasse ?? old.rasse, alter: d.alter ?? old.alter };
   if (sameDesc(d, savedDesc(path))) S.pendMeta.delete(path); else S.pendMeta.set(path, d);
 }
 
@@ -293,12 +330,17 @@ async function renderDetail() {
     <h2>${esc(s.name)}</h2><div class="path">${esc(s.path)}</div><div class="path" id="dSize"></div>
     <label for="dDesc">Beschreibung</label><textarea id="dDesc" placeholder="Was zeigt das Bild, wofür wird es benutzt?">${esc(d.beschreibung)}</textarea>
     <label for="dTags">Tags (durch Komma getrennt)</label><input type="text" id="dTags" value="${esc(d.tags.join(', '))}">
+    ${isFigure(s.path) ? (() => { const fi = figInfo(s.path); return `<div class="cols">
+      <div><label for="dRasse">Rasse</label><select id="dRasse">${RASSEN.map(([k, n]) => `<option value="${k}" ${k === fi.rasse ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div><label for="dAlter">Alter</label><select id="dAlter">${ALTER.map(([k, n]) => `<option value="${k}" ${k === fi.alter ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
+      <p class="path" id="dZiel">${fi.hoehe ? `Zielhöhe ${fi.hoehe} px` : 'Keine feste Größe'}${d.rasse && d.alter ? '' : ' · aus dem Dateinamen vorgeschlagen'} · <a href="#" id="dSizes" style="color:var(--gold)">Größentabelle</a></p>`; })() : ''}
     <label class="row"><input type="checkbox" id="dPick" ${S.picked.has(s.path) ? 'checked' : ''}> Für das Sheet auswählen</label>
     ${S.pendImg.has(s.path) || S.pendMeta.has(s.path) ? '<div class="pending"><p>Dieses Sprite hat ungespeicherte Änderungen.</p><button id="dRevert">Änderungen verwerfen</button></div>' : ''}`;
   const im = $('dImg');
   const pend = S.pendImg.get(s.path);
   im.onload = () => {
-    $('dSize').textContent = im.naturalWidth + ' × ' + im.naturalHeight + ' px';
+    const fi = isFigure(s.path) ? figInfo(s.path) : null;
+    $('dSize').textContent = im.naturalWidth + ' × ' + im.naturalHeight + ' px' + (fi?.hoehe && Math.abs(im.naturalHeight - fi.hoehe) > 2 ? ` · weicht von der Zielhöhe ${fi.hoehe} px ab` : '');
     if (zoom) { im.style.width = im.naturalWidth * zoom + 'px'; im.style.maxWidth = 'none'; im.style.maxHeight = 'none'; im.parentElement.style.overflow = 'auto'; }
     else { im.style.width = Math.min(im.naturalWidth * 8, 290) + 'px'; }
   };
@@ -318,6 +360,11 @@ async function renderDetail() {
     renderCounts();
   };
   $('dBack').onclick = closeDetail;
+  if ($('dRasse')) {
+    const updFig = () => { setDesc(s.path, { rasse: $('dRasse').value, alter: $('dAlter').value }); renderCounts(); renderDetail(); };
+    $('dRasse').onchange = updFig; $('dAlter').onchange = updFig;
+    $('dSizes').onclick = (e) => { e.preventDefault(); openSizes(); };
+  }
   $('dDesc').oninput = upd; $('dTags').oninput = upd;
   $('dDesc').onchange = () => { buildDirs(); renderFolders(); };
   $('dPick').onchange = (e) => { togglePick(s.path, e.target.checked); };
@@ -333,6 +380,21 @@ function closeDetail() {
   renderDetail();
 }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.focus && !document.querySelector('dialog[open]')) closeDetail(); });
+
+function openSizes() {
+  const t = sizes();
+  $('szBody').innerHTML = RASSEN.filter(([k]) => k !== 'frei').map(([k, n]) => `<tr><td>${n}</td>${[0, 1, 2].map((i) => `<td><input type="number" min="8" max="400" data-r="${k}" data-i="${i}" value="${t[k][i]}" aria-label="${n} ${ALTER[i][1]}"></td>`).join('')}</tr>`).join('');
+  $('dlgSizes').showModal();
+}
+$('szSave').onclick = () => {
+  const own = {};
+  $('szBody').querySelectorAll('input').forEach((i) => { (own[i.dataset.r] ||= [...SIZES_DEFAULT[i.dataset.r]])[+i.dataset.i] = Math.max(8, Math.round(+i.value || 0)); });
+  try { store?.setItem('gsm.sizes', JSON.stringify(own)); } catch {}
+  $('dlgSizes').close(); renderDetail();
+};
+$('szReset').onclick = () => { try { store?.removeItem('gsm.sizes'); } catch {} openSizes(); };
+$('szCancel').onclick = () => $('dlgSizes').close();
+$('btnSizes').onclick = openSizes;
 
 function togglePick(path, on) {
   if (on) S.picked.add(path); else S.picked.delete(path);
@@ -434,8 +496,9 @@ async function openExport() {
       return { path: p, img, w: img.width, h: img.height, sha: S.sprites.get(p).sha, edited: !!pend };
     }));
     exData = { items };
-    const sizes = new Set(items.map((i) => i.w + '×' + i.h));
-    $('exMode').value = sizes.size === 1 ? 'grid' : 'rows';
+    const dims = new Set(items.map((i) => i.w + '×' + i.h));
+    $('exMode').value = dims.size === 1 ? 'grid' : 'rows';
+    $('exGuide').checked = items.some((i) => figInfo(i.path).hoehe);
     const dirs = new Set(paths.map(dirOf));
     const name = (dirs.size === 1 ? baseOf([...dirs][0]) : 'sprites') + '_' + new Date().toLocaleDateString('sv').replaceAll('-', '');
     $('exName').value = 'sheet_' + name;
@@ -450,34 +513,86 @@ function exOpts() {
     cellW: +$('exCellW').value || 0, cellH: +$('exCellH').value || 0, cols: +$('exCols').value || 0,
   };
 }
+const GUIDE = [0, 255, 255];
+const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16));
+const rgbHex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+// Nearest-Neighbor-Skalierung (nur als Vorlage für die KI)
+function scaleNN(img, w, h) {
+  const out = PNG.blank(w, h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = ((Math.floor(y * img.height / h)) * img.width + Math.floor(x * img.width / w)) * 4;
+    out.data.set(img.data.subarray(i, i + 4), (y * w + x) * 4);
+  }
+  return out;
+}
+// Für die KI: jede Figur auf Zielhöhe, in einem Rahmen in Hilfsfarbe, auf einfarbigem Hintergrund
+function guideItems(items) {
+  return items.map((it) => {
+    const fi = figInfo(it.path);
+    const bb = PNG.bbox(it.img) || { x: 0, y: 0, w: it.w, h: it.h };
+    let ref = PNG.crop(it.img, bb.x, bb.y, bb.w, bb.h);
+    if (fi.hoehe) ref = scaleNN(ref, Math.max(1, Math.round(bb.w * fi.hoehe / bb.h)), fi.hoehe);
+    const ih = fi.hoehe || ref.height;
+    const pad = Math.max(3, Math.round(ih * 0.25)); // Platz für Waffen, Schwänze, Umhänge
+    const iw = ref.width + 2 * pad;
+    return { ...it, ref, fi, iw, ih, w: iw + 2, h: ih + 2 };
+  });
+}
 async function updateExport() {
-  const { items } = exData, o = exOpts();
-  $('exAlign').disabled = $('exCellW').disabled = $('exCellH').disabled = $('exCols').disabled = o.mode !== 'grid';
+  const o = exOpts();
+  const guide = $('exGuide').checked;
+  document.querySelectorAll('.only-guide').forEach((e) => (e.hidden = !guide));
+  $('exAlign').disabled = $('exCellW').disabled = $('exCellH').disabled = $('exCols').disabled = o.mode !== 'grid' || guide;
+  if (guide) { o.mode = 'rows'; o.gap = Math.max(o.gap, 6); }
+  const items = guide ? guideItems(exData.items) : exData.items;
   const L = layout(items, o);
   const sheet = PNG.blank(L.W, L.H);
-  items.forEach((it, k) => PNG.blit(it.img, 0, 0, it.w, it.h, sheet, L.pos[k].x, L.pos[k].y));
-  exData.L = L; exData.sheet = sheet; exData.o = o;
+  if (guide) {
+    const bg = hexRgb($('exBg').value);
+    for (let i = 0; i < sheet.data.length; i += 4) sheet.data.set([...bg, 255], i);
+    items.forEach((it, k) => {
+      const p = L.pos[k];
+      // Rahmenlinie (1 px) um die Zielfläche
+      for (let x = 0; x < it.w; x++) for (const y of [0, it.h - 1]) sheet.data.set([...GUIDE, 255], ((p.y + y) * L.W + p.x + x) * 4);
+      for (let y = 0; y < it.h; y++) for (const x of [0, it.w - 1]) sheet.data.set([...GUIDE, 255], ((p.y + y) * L.W + p.x + x) * 4);
+      it.inner = { x: p.x + 1, y: p.y + 1, w: it.iw, h: it.ih };
+      it.rx = it.inner.x + Math.floor((it.iw - it.ref.width) / 2); it.ry = it.inner.y + it.ih - it.ref.height;
+      // Vorlage deckend auf den Hintergrund (die KI sieht keine Transparenz)
+      for (let y = 0; y < it.ref.height; y++) for (let x = 0; x < it.ref.width; x++) {
+        const i = (y * it.ref.width + x) * 4;
+        if (it.ref.data[i + 3] > 127) sheet.data.set([it.ref.data[i], it.ref.data[i + 1], it.ref.data[i + 2], 255], ((it.ry + y) * L.W + it.rx + x) * 4);
+      }
+    });
+  } else items.forEach((it, k) => PNG.blit(it.img, 0, 0, it.w, it.h, sheet, L.pos[k].x, L.pos[k].y));
+  exData.L = L; exData.sheet = sheet; exData.o = o; exData.guide = guide; exData.gitems = items;
   const edited = items.filter((i) => i.edited).length;
   $('exInfo').textContent = `${items.length} Sprites · Sheet ${L.W} × ${L.H} px` + (L.cw ? ` · Zelle ${L.cw} × ${L.ch}, ${L.cols} Spalten` : '') + (edited ? ` · ${edited} mit ungespeicherten Änderungen` : '');
   const url = await imgUrl(sheet);
   const z = Math.max(1, Math.min(4, Math.floor(700 / L.W)));
   $('exPreview').innerHTML = `<img class="px" src="${url}" style="width:${L.W * z}px" alt="Vorschau">`;
 }
-['exMode', 'exAlign', 'exCellW', 'exCellH', 'exCols', 'exGap'].forEach((id) => ($(id).oninput = updateExport));
+['exMode', 'exAlign', 'exCellW', 'exCellH', 'exCols', 'exGap', 'exGuide', 'exBg'].forEach((id) => ($(id).oninput = updateExport));
+$('exSizes').onclick = () => openSizes();
 $('btnExport').onclick = openExport;
 $('exCancel').onclick = () => $('dlgExport').close();
 $('exGo').onclick = async () => {
-  const { items, L, sheet, o } = exData;
+  const { L, sheet, o, guide } = exData;
+  const items = exData.gitems;
   const fname = ($('exName').value.trim() || 'sheet').replace(/[\\/:*?"<>|]+/g, '_');
   const manifest = {
     format: SHEET_FORMAT,
     erstellt: new Date().toISOString(),
     bild: fname + '.png',
     quelle: { repo: S.cfg.owner + '/' + S.cfg.repo, branch: S.cfg.branch, commit: S.head },
-    raster: { anordnung: o.mode, abstand: o.gap, ...(L.cw ? { zellbreite: L.cw, zellhoehe: L.ch, spalten: L.cols, ausrichtung: o.align } : {}), breite: L.W, hoehe: L.H },
+    raster: { anordnung: o.mode, abstand: o.gap, ...(L.cw ? { zellbreite: L.cw, zellhoehe: L.ch, spalten: L.cols, ausrichtung: o.align } : {}), breite: L.W, hoehe: L.H,
+      ...(guide ? { zielrahmen: true, hintergrund: $('exBg').value, hilfsfarbe: rgbHex(GUIDE) } : {}) },
     sprites: items.map((it, k) => {
-      const d = desc(it.path), p = L.pos[k];
-      return { pfad: it.path, x: p.x, y: p.y, breite: it.w, hoehe: it.h, zelle: { x: p.cell.x, y: p.cell.y, breite: p.cell.w, hoehe: p.cell.h }, blob: it.edited ? null : it.sha, beschreibung: d.beschreibung, tags: d.tags };
+      const d = desc(it.path), p = L.pos[k], fi = figInfo(it.path);
+      const base = guide
+        ? { pfad: it.path, x: it.rx, y: it.ry, breite: it.ref.width, hoehe: it.ref.height, zelle: { x: it.inner.x, y: it.inner.y, breite: it.inner.w, hoehe: it.inner.h },
+          ziel: { x: it.inner.x, y: it.inner.y, breite: it.inner.w, hoehe: it.inner.h }, zielhoehe: fi.hoehe }
+        : { pfad: it.path, x: p.x, y: p.y, breite: it.w, hoehe: it.h, zelle: { x: p.cell.x, y: p.cell.y, breite: p.cell.w, hoehe: p.cell.h } };
+      return { ...base, blob: it.edited ? null : it.sha, beschreibung: d.beschreibung, tags: d.tags, ...(isFigure(it.path) ? { rasse: fi.rasse, alter: fi.alter } : {}) };
     }),
   };
   const json = JSON.stringify(manifest, null, 2);
@@ -576,7 +691,7 @@ async function importFiles(files) {
     const aspectOk = !R || Math.abs(sheet.width / sheet.height - R.breite / R.hoehe) / (R.breite / R.hoehe) < 0.03;
     if (lossy) warn.push(isPng ? 'Das Bild hat keine Transparenz mehr; der Hintergrund wird entfernt.' : `Das Bild ist ein ${/webp/i.test(pngF.type + pngF.name) ? 'WebP' : 'JPG'} ohne Transparenz und mit Kompressionsfehlern; es wird bereinigt. PNG ist besser.`);
     $('imClean').checked = lossy || !sized;
-    $('imMode').value = aspectOk ? 'raster' : 'frei';
+    $('imMode').value = R?.zielrahmen ? 'rahmen' : aspectOk ? 'raster' : 'frei';
     imData = { raw: sheet, man, warn, name: pngF.name, sized };
     await buildImport();
     $('status').style.display = 'none';
@@ -584,11 +699,22 @@ async function importFiles(files) {
   } catch (e) { status('Import fehlgeschlagen: ' + e.message, 'err', 10000); }
 }
 
+// Beschreibung aus dem Manifest; Rasse/Alter nur übernehmen, wenn sie vom Vorschlag abweichen oder schon gesetzt waren
+function importDesc(sp) {
+  const old = desc(sp.pfad);
+  const keep = (v, saved, guess) => (v && (saved || v !== guess) ? v : saved || '');
+  return {
+    beschreibung: (sp.beschreibung || '').trim(), tags: (sp.tags || []).map(String).map((t) => t.trim()).filter(Boolean),
+    rasse: keep(sp.rasse, old.rasse, guessRace(sp.pfad)), alter: keep(sp.alter, old.alter, guessAge(sp.pfad)),
+  };
+}
+
 async function buildImport() {
   const { man, raw } = imData;
-  const free = $('imMode').value === 'frei';
+  const mode = $('imMode').value, free = mode !== 'raster';
   document.querySelectorAll('.only-raster').forEach((e) => (e.hidden = free));
   document.querySelectorAll('.only-free').forEach((e) => (e.hidden = !free));
+  if (imData.blobMode !== mode) { imData.blobs = null; imData.blobMode = mode; }
   const warn = [...imData.warn];
   let sheet = raw;
   if (!free) {
@@ -599,17 +725,40 @@ async function buildImport() {
     }
     imData.bg = bgColor(sheet, man);
   } else if (!imData.blobs) {
-    const fb = Blobs.findBlobs(raw);
-    imData.blobs = fb.blobs;
-    imData.assign = Blobs.assign(man.sprites, fb.blobs, raw, man.raster);
-    imData.blobUrls = await Promise.all(fb.blobs.map((b) => imgUrl(Blobs.blobImage(raw, b))));
+    const R = man.raster || {};
+    const bgc = R.hintergrund ? { rgb: hexRgb(R.hintergrund), alpha: false } : null;
+    const guide = R.hilfsfarbe ? hexRgb(R.hilfsfarbe) : null;
+    imData.frameNote = '';
+    if (mode === 'rahmen') {
+      // Zielrahmen: bei unveränderter Bildgröße direkt aus dem Manifest, sonst im Bild suchen
+      const withZiel = man.sprites.filter((sp) => sp.ziel);
+      let frames = null;
+      if (imData.sized && withZiel.length === man.sprites.length) frames = man.sprites.map((sp) => ({ inner: { x: sp.ziel.x, y: sp.ziel.y, w: sp.ziel.breite, h: sp.ziel.hoehe } }));
+      else if (guide) {
+        const ff = Blobs.findFrames(raw, guide).frames;
+        if (ff.length === man.sprites.length) frames = ff;
+        else imData.frameNote = `${ff.length} Zielrahmen gefunden, ${man.sprites.length} erwartet. Die Figuren werden stattdessen frei erkannt.`;
+      }
+      if (frames) {
+        const bgFb = bgc || Blobs.borderBg(raw);
+        imData.blobs = frames.map((f) => ({ ...Blobs.frameBlob(raw, f.inner, bgFb, guide), frameH: f.inner.h }));
+        imData.assign = imData.sized ? man.sprites.map((_, k) => k) : Blobs.assign(man.sprites, frames.map((f) => ({ x: f.inner.x, y: f.inner.y, w: f.inner.w, h: f.inner.h })), raw, man.raster);
+      }
+    }
+    if (!imData.blobs) {
+      const fb = Blobs.findBlobs(raw, { bg: bgc || undefined, guide });
+      imData.blobs = fb.blobs;
+      imData.assign = Blobs.assign(man.sprites, fb.blobs, raw, man.raster);
+    }
+    imData.blobUrls = await Promise.all(imData.blobs.map((b) => imgUrl(Blobs.blobImage(raw, b))));
   }
   if (free) {
     const used = new Set(imData.assign.filter((i) => i >= 0));
-    warn.unshift(`Freie Anordnung: ${imData.blobs.length} Figuren erkannt, ${man.sprites.length} Sprites im Manifest` + (imData.blobs.length - used.size ? `, ${imData.blobs.length - used.size} Figuren ohne Zuordnung` : '') + '. Zuordnung bitte prüfen und über die Auswahl korrigieren.');
+    const what = imData.blobs[0]?.frameH ? 'Zielrahmen' : 'Figuren';
+    warn.unshift((imData.frameNote ? imData.frameNote + ' ' : '') + `${imData.blobs.length} ${what} erkannt, ${man.sprites.length} Sprites im Manifest` + (imData.blobs.length - used.size ? `, ${imData.blobs.length - used.size} ohne Zuordnung` : '') + '. Zuordnung bitte prüfen und bei Bedarf über die Auswahl korrigieren.');
   }
   const grow = $('imGrow').checked, clean = $('imClean').checked;
-  const fopt = { size: $('imSize').value, palette: $('imPal').value, colors: 32, outline: $('imOutline').checked ? [20, 12, 28] : null };
+  const fopt = { size: $('imSize').value, palette: $('imPal').value, colors: 32, outline: $('imOutline').checked ? [20, 12, 28] : null, bg: man.raster?.hintergrund ? hexRgb(man.raster.hintergrund) : null };
   const rows = [];
   for (const [k, sp] of man.sprites.entries()) {
     const r = { path: sp.pfad, notes: [], k };
@@ -624,12 +773,17 @@ async function buildImport() {
         const bi = imData.assign[k];
         r.blob = bi;
         if (bi >= 0) {
-          r.img = Blobs.render(raw, imData.blobs[bi], before, { ...fopt, target: { w: sp.breite, h: sp.hoehe } });
+          const b = imData.blobs[bi];
+          const th = sp.zielhoehe ?? (isFigure(sp.pfad) ? figInfo(sp.pfad).hoehe : null);
+          if (fopt.size === 'ziel' && th) r.img = Blobs.render(raw, b, before, { ...fopt, scale: th / b.h, trim: true });
+          else if (fopt.size === 'ziel' && b.frameH && sp.ziel) r.img = Blobs.render(raw, b, before, { ...fopt, scale: sp.ziel.hoehe / b.frameH, trim: true });
+          else r.img = Blobs.render(raw, b, before, { ...fopt, size: fopt.size === 'ziel' ? 'orig' : fopt.size, target: { w: sp.breite, h: sp.hoehe } });
+          if (th) r.notes.push(`Zielhöhe ${th} px`);
           r.imgChanged = !before || !PNG.same(before, r.img);
           r.notes.push(`${r.img.width} × ${r.img.height} px` + (before && (before.width !== r.img.width || before.height !== r.img.height) ? ` (vorher ${before.width} × ${before.height})` : ''));
         } else { r.imgChanged = false; r.notes.push('Keine Figur zugeordnet, Bild bleibt unverändert'); }
         if (r.isNew) r.notes.push('Neue Datei');
-        r.desc = { beschreibung: (sp.beschreibung || '').trim(), tags: (sp.tags || []).map(String).map((t) => t.trim()).filter(Boolean) };
+        r.desc = importDesc(sp);
         r.oldDesc = desc(sp.pfad);
         r.descChanged = !sameDesc(r.desc, r.oldDesc);
         rows.push(r);
@@ -671,7 +825,7 @@ async function buildImport() {
         r.notes.push(n + ' Pixel geändert' + (clean && n < 30 ? ' (bei JPG evtl. nur Kompressionsfehler, Vorschau prüfen)' : ''));
       }
       if (r.isNew) r.notes.push('Neue Datei');
-      const nd = { beschreibung: (sp.beschreibung || '').trim(), tags: (sp.tags || []).map(String).map((t) => t.trim()).filter(Boolean) };
+      const nd = importDesc(sp);
       r.desc = nd;
       r.oldDesc = desc(sp.pfad);
       r.descChanged = !sameDesc(nd, r.oldDesc);
@@ -894,6 +1048,8 @@ $('cmGo').onclick = async () => {
         const e = { ...(data.sprites[k] || {}) };
         if (d.beschreibung) e.beschreibung = d.beschreibung; else delete e.beschreibung;
         if (d.tags.length) e.tags = d.tags; else delete e.tags;
+        if (d.rasse) e.rasse = d.rasse; else delete e.rasse;
+        if (d.alter) e.alter = d.alter; else delete e.alter;
         if (Object.keys(e).length) data.sprites[k] = e; else delete data.sprites[k];
       }
       const sorted = {};

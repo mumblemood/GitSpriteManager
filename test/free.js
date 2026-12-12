@@ -10,7 +10,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));const GIT='/tmp/mock.git';const
  await (await p.$('#filePng')).uploadFile('/tmp/mk/gem.jpg');await (await p.$('#fileJson')).uploadFile('/tmp/mk/man.json');await sleep(200);
  let t=Date.now();await p.click('#pkGo');await p.waitForSelector('#dlgImport[open]',{timeout:30000});await sleep(1500);console.log('ms',Date.now()-t);
  console.log(await p.$eval('#imInfo',e=>e.innerText),await p.$eval('#imMode',e=>e.value));
- console.log(await p.$$eval('#imList .it .t',es=>es.map(e=>e.innerText.replace(/\s+/g,' ').slice(0,140))));
+ console.log('rowsizes',await p.evaluate(()=>GSM.imData.rows.map(r=>r.path.split('/').pop()+' '+(r.img?r.img.width+'x'+r.img.height:'-')).join(' | ')));console.log(await p.$$eval('#imList .it .t',es=>es.map(e=>e.innerText.replace(/\s+/g,' ').slice(0,140))));
  await p.screenshot({path:'/tmp/shot_free1.png',fullPage:false});
  await p.$eval('#dlgImport .rev',e=>e.scrollTop=400);await sleep(200);await p.screenshot({path:'/tmp/shot_free2.png'});
  // Neu zuordnen: Sprite 0 auf Figur 2 setzen -> Sprite 1 verliert Figur 2

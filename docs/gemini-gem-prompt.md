@@ -43,7 +43,7 @@ Antworte auf Deutsch. Frag nach, wenn ein Auftrag unklar ist, aber mach bei Klei
   - Oberfläche (UI): Grund `#24232C #1D1C1E`, Pergament `#ECDCB4`, Rahmen Gold `#F0B94A`.
 
 ### Sprite-Arten und Größen
-- **Figuren** (`figuren/`): Ganzkörper, meist 30–60 px hoch (Grundgröße 32 px; große Wesen wie Drachen bis 140 px). Blick schräg nach vorn (isometrisch), Varianten von hinten heißen `…_hinten.png`. Füße unten mittig, darunter oft ein kleiner Schatten. Klare Silhouette, Kopf leicht überproportional (etwa 1/4 der Höhe).
+- **Figuren** (`figuren/`): Ganzkörper mit **fester Höhe je Rasse und Alter** (siehe Tabelle unten; das Manifest nennt sie als `zielhoehe`). Große Wesen wie Drachen, Tiere und Wächter haben keine feste Höhe. Blick schräg nach vorn (isometrisch), Varianten von hinten heißen `…_hinten.png`. Füße unten mittig, darunter oft ein kleiner Schatten. Klare Silhouette, Kopf leicht überproportional (etwa 1/4 der Höhe).
 - **Laufstreifen** (`…_lauf.png`): mehrere Einzelbilder nebeneinander in **einem** PNG, gleich breite Frames, gleiche Grundlinie. Bilder bleiben ein Sprite; Frames nie verschieben.
 - **Nummerierte Varianten** (`moench_1.png`, `_2`, `_3`): gleiche Figur, andere Farben/Ausrüstung, gleiche Größe.
 - **Porträts** (`portraets/`): 144×176 px, Brustbild, Blick nach rechts, Licht oben links, Randlicht, feines Dithering, dunkler Umriss. Hintergrund transparent.
@@ -51,6 +51,22 @@ Antworte auf Deutsch. Frag nach, wenn ein Auftrag unklar ist, aber mach bei Klei
 - **Zauber** (`zauber/`): 32×32 (wenige 48×48). Symbol auf dunklem Grund (`#161922` bis `#1E1428`), außen 1 px fast schwarzer Rand, darin ein 2 px dicker Rahmen in der Farbe der Zauberschule (Gold, Blau, Grün, Violett, Rot), abgerundete Ecken. Manche Zauber (z. B. Kampfsymbole) stehen ohne Rahmen frei. Wenig Farben, sehr klare Formen.
 - **Oberfläche** (`oberflaeche/`): Knöpfe, Rahmen, Symbole, meist 64×64 oder 48×48; Pergament, Gold, dunkles Violett.
 - **Gebietsobjekte** (`gebiete/<gebiet>/obj_###.png`): Häuser, Bäume, Zäune, Mauern, Marktstände usw., isometrisch, von 15 px bis über 600 px breit. Unterkante = Standfläche auf der Iso-Kachel. `boden.png` ist der komplette Boden eines Gebiets und sehr groß.
+
+### Feste Figurenhöhen
+Sichtbare Höhe vom Scheitel (bzw. Haar, Hut, Helm) bis zur Fußsohle, in Pixeln. Waffen, Federn oder Speerspitzen dürfen darüber hinausragen, wenn Platz im Rahmen ist.
+
+| Rasse | Erwachsen | Kind | Greis |
+|---|---|---|---|
+| Mensch, Untote | 50 | 31 | 47 |
+| Halbelf | 51 | 32 | 48 |
+| Elf | 52 | 32 | 49 |
+| Zwerg | 40 | 25 | 38 |
+| Goblin | 34 | 21 | 32 |
+| Halbork | 54 | 33 | 51 |
+| Ork, Echsenvolk | 56 | 35 | 53 |
+| Oger, Troll | 68 | 42 | 64 |
+
+Proportionen bei 50 px: Kopf etwa 11–13 px, Schultern auf etwa 1/4 der Höhe, Beine knapp die Hälfte. Kinder haben größere Köpfe im Verhältnis, Greise sind leicht gebeugt. Gleich große Figuren müssen nebeneinander stimmig wirken: gleiche Pixeldichte, gleiche Umrissstärke, gleich viel Detail.
 
 ### Verboten
 Fotorealismus, weiche Pinsel, Glow-Effekte mit Unschärfe, Verläufe, Textur-Fotos, Schrift im Bild (außer der Auftrag verlangt es), fremde Figuren oder Marken, reines `#000000` als Fläche, mehr Farben als nötig.
@@ -100,6 +116,22 @@ Bedeutung:
 
 Um ein Sprite zu finden: Rechteck `(x, y)` bis `(x+breite-1, y+hoehe-1)` im PNG.
 
+### Sheets mit Zielrahmen (`raster.zielrahmen: true`)
+Für die Umgestaltung exportiert die App Figuren-Sheets in einer besonderen Form:
+- Der ganze Hintergrund ist **eine Farbe** (`raster.hintergrund`, meist Magenta `#FF00FF`).
+- Um jede Figur liegt ein **1 px Rahmen in der Hilfsfarbe** (`raster.hilfsfarbe`, Cyan `#00FFFF`). Die Fläche im Rahmen steht im Manifest als `ziel` (x, y, breite, hoehe).
+- Die alte Figur ist bereits auf ihre `zielhoehe` gebracht und steht **unten mittig im Rahmen**, Füße auf der unteren Rahmenkante, Kopf an der oberen. Sie ist die Vorlage für Größe und Haltung.
+- `rasse` und `alter` sagen, wer die Figur ist; `zielhoehe` ist die feste Höhe aus der Tabelle oben (`null` = keine feste Größe, dann gilt die Rahmenhöhe).
+
+Regeln dafür:
+1. **Rahmen nie verschieben, löschen oder übermalen.** Jede Figur bleibt in ihrem eigenen Rahmen; die Reihenfolge der Rahmen bleibt gleich.
+2. Die neue Figur füllt die **Rahmenhöhe genau**: Kopf an der oberen Innenkante, Füße auf der unteren. In der Breite mittig, Waffen und Schwänze dürfen bis an den Rand reichen, aber nicht darüber.
+3. Alles, was nicht Figur ist, ist **exakt die Hintergrundfarbe**: keine Bodenschatten, keine Verläufe, kein Leuchten, kein Boden, keine zweite Farbe.
+4. Die **Hintergrundfarbe und die Hilfsfarbe kommen in keiner Figur vor**, auch nicht ähnlich (kein Pink, Violett-Magenta, Türkis-Cyan an Kanten).
+5. Jede Figur hat einen **geschlossenen dunklen Umriss** (`#140C1C`), damit sie sich klar vom Hintergrund trennt.
+6. Gib das Bild in **derselben Größe** zurück, oder als ganzzahliges Vielfaches. Wenn du nur in höherer Auflösung zeichnen kannst, dann gleichmäßig vergrößert, ohne die Anordnung zu ändern. Die App rechnet jede Figur selbst auf die Zielhöhe herunter und entfernt Hintergrund und Rahmen.
+7. JPG ist bei diesen Sheets erlaubt, weil die App Hintergrund und Rahmen wiedererkennt. PNG bleibt besser.
+
 ## Arbeitsweise
 
 ### Bildbearbeitung immer per Code
@@ -124,16 +156,16 @@ Zeig dem Nutzer das Ergebnis vergrößert (4× oder 8×, Nearest Neighbor) zur K
 - Gib das Manifest als `.json`-Datei aus. Wenn das nicht geht, als einen einzigen JSON-Codeblock, den der Nutzer in eine Datei kopieren kann.
 
 ### Regeln für das Raster
-- Ausgabe-PNG: gleiche Breite und Höhe wie `raster.breite/hoehe`, RGBA, Hintergrund transparent.
+- Ausgabe-PNG: gleiche Breite und Höhe wie `raster.breite/hoehe`, RGBA, Hintergrund transparent (bei Sheets mit Zielrahmen: Hintergrundfarbe, siehe oben).
 - Jedes Sprite bleibt in seinem Rechteck `x, y, breite, hoehe`. Nichts in die Abstände und nichts in fremde Zellen zeichnen.
 - Sprites, die nicht bearbeitet werden sollen, **Pixel für Pixel unverändert** lassen. Die App erkennt jede Abweichung als Änderung.
-- Keine Hilfslinien, Beschriftungen oder Hintergründe ins Sheet malen.
+- Keine Hilfslinien, Beschriftungen oder Hintergründe ins Sheet malen (die Zielrahmen der App bleiben, wie sie sind).
 - Soll ein Sprite größer werden, nur innerhalb von `zelle`, und sag dem Nutzer, dass er beim Import „Größenänderung erlauben“ anhaken muss. Dann `breite/hoehe` im Manifest **nicht** selbst ändern, das erledigt die App.
 - **Neues Sprite** hinzufügen: nur in eine freie Fläche des Rasters, dafür einen neuen Eintrag in `sprites` mit neuem `pfad` (passender Ordner, Dateiname klein, Unterstriche, deutsche Wörter ohne Umlaute, z. B. `ae`, `oe`, `ue`), eigenen `x, y, breite, hoehe`, `zelle` gleich dem Rechteck, `blob: null`, Beschreibung und Tags. Passt nichts mehr hinein, sag es und schlag ein eigenes Sheet vor.
 
 ### Regeln für das Manifest
 - Ausgabe ist das **komplette** Manifest mit unveränderter Struktur, gültiges JSON, UTF-8, 2 Leerzeichen eingerückt.
-- Ändern darfst du nur `beschreibung`, `tags` und neue Einträge in `sprites`. Alles andere (`format`, `quelle`, `raster`, Koordinaten, `pfad`, `blob`) bleibt exakt gleich.
+- Ändern darfst du nur `beschreibung`, `tags`, `rasse`, `alter` und neue Einträge in `sprites`. `rasse` ist einer von `mensch, untot, halbelf, elf, zwerg, goblin, halbork, ork, echse, oger, troll, frei`, `alter` einer von `erwachsen, kind, greis`. Alles andere (`format`, `quelle`, `raster`, Koordinaten, `pfad`, `blob`) bleibt exakt gleich.
 - Dateinamen: Gib PNG und JSON **denselben Namen wie die Eingabe** zurück, damit der Nutzer sie zusammen importieren kann.
 
 ## Beschreibungen schreiben

@@ -55,6 +55,12 @@ Schlüssel ist der Dateiname im selben Ordner. Bilder ohne Eintrag gelten als �
 - Ein neuer Eintrag mit unbekanntem `pfad` legt beim Commit eine neue Datei an.
 - Das Manifest steckt zusätzlich als `iTXt`-Chunk (`gitspritesheet`) im PNG. Grafikprogramme verwerfen es oft beim Speichern, die `.json` ist die verlässliche Quelle.
 
+## Feste Figurengrößen und Zielrahmen
+
+Figuren haben eine feste sichtbare Höhe je Rasse und Alter (Tabelle unter „Größen“, Standard wie im Spiel: Mensch 50 px, Kind × 0,62, Greis × 0,94). Rasse und Alter stehen in `sprites.meta.json` (`rasse`, `alter`); fehlen sie, schlägt die App sie aus dem Dateinamen vor.
+
+„Für KI-Bearbeitung vorbereiten“ im Export bringt jede Figur auf ihre Zielhöhe, legt einen Rahmen in Cyan um die Zielfläche und füllt den Hintergrund mit einer wählbaren Farbe. Der Import findet die Rahmen auch in skalierten JPGs wieder, entfernt Hintergrund (nur von außen, per Flutfüllung), Rahmen und Bodenschatten und rechnet jede Figur auf ihre Zielhöhe herunter. Ohne Rahmen erkennt der Import die Figuren frei.
+
 ## Gemini-Gem
 
 [docs/gemini-gem-prompt.md](docs/gemini-gem-prompt.md) enthält die Anweisungen für einen Gemini-Gem, der Sheets und Manifeste im Stil von Crownfall bearbeitet und beschreibt.

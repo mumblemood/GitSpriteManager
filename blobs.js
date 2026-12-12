@@ -35,44 +35,128 @@
     return out;
   }
 
-  /** Chamfer-Abstandstransformation zu den gesetzten Pixeln einer Maske */
-  function distTo(mask, W, H) {
-    const INF = 1e9, D = new Float32Array(W * H);
-    for (let p = 0; p < D.length; p++) D[p] = mask[p] ? 0 : INF;
-    const a = 1, b = 1.414;
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const p = y * W + x; let v = D[p];
-      if (x > 0) v = Math.min(v, D[p - 1] + a);
-      if (y > 0) { v = Math.min(v, D[p - W] + a); if (x > 0) v = Math.min(v, D[p - W - 1] + b); if (x < W - 1) v = Math.min(v, D[p - W + 1] + b); }
-      D[p] = v;
+  /**
+   * Hintergrund = alles, was vom Bildrand (oder von opt.seeds) aus über hintergrundähnliche
+   * Pixel erreichbar ist. Gleichfarbige Flächen innerhalb einer Figur bleiben so erhalten.
+   */
+  function floodOutside(img, dist, tol, extra) {
+    const { width: W, height: H } = img;
+    const out = new Uint8Array(W * H), q = new Int32Array(W * H);
+    let qh = 0, qt = 0;
+    const ok = (p) => dist[p] <= tol || (extra && extra[p]);
+    const seed = (p) => { if (!out[p] && ok(p)) { out[p] = 1; q[qt++] = p; } };
+    for (let x = 0; x < W; x++) { seed(x); seed((H - 1) * W + x); }
+    for (let y = 0; y < H; y++) { seed(y * W); seed(y * W + W - 1); }
+    while (qh < qt) {
+      const p = q[qh++], x = p % W;
+      if (x > 0) seed(p - 1);
+      if (x < W - 1) seed(p + 1);
+      if (p >= W) seed(p - W);
+      if (p < W * (H - 1)) seed(p + W);
     }
-    for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) {
-      const p = y * W + x; let v = D[p];
-      if (x < W - 1) v = Math.min(v, D[p + 1] + a);
-      if (y < H - 1) { v = Math.min(v, D[p + W] + a); if (x < W - 1) v = Math.min(v, D[p + W + 1] + b); if (x > 0) v = Math.min(v, D[p + W - 1] + b); }
-      D[p] = v;
+    return out;
+  }
+
+  /** Eingeschlossene Hintergrundflächen (z. B. zwischen Bogen und Körper) ebenfalls als Hintergrund markieren */
+  function fillHoles(W, H, dist, outside, minArea, tol = 12) {
+    const seen = new Uint8Array(W * H), st = [];
+    for (let s = 0; s < seen.length; s++) {
+      if (outside[s] || seen[s] || dist[s] > tol) continue;
+      const px = [];
+      seen[s] = 1; st.push(s);
+      while (st.length) {
+        const p = st.pop(); px.push(p);
+        const x = p % W;
+        for (const q of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W]) {
+          if (q < 0 || q >= seen.length || seen[q] || outside[q] || dist[q] > tol) continue;
+          seen[q] = 1; st.push(q);
+        }
+      }
+      if (px.length >= minArea) for (const p of px) outside[p] = 1;
     }
-    return D;
+    return outside;
+  }
+
+  /** Pixel in Hilfslinienfarbe (Zielrahmen) */
+  function guideMask(img, rgb, tol = 70) {
+    const d = img.data, m = new Uint8Array(img.width * img.height);
+    for (let p = 0, i = 0; p < m.length; p++, i += 4)
+      m[p] = Math.max(Math.abs(d[i] - rgb[0]), Math.abs(d[i + 1] - rgb[1]), Math.abs(d[i + 2] - rgb[2])) <= tol ? 1 : 0;
+    return m;
+  }
+
+  /** Zielrahmen finden: hohle Rechtecke in Hilfslinienfarbe, in Lesereihenfolge */
+  function findFrames(img, rgb) {
+    const { width: W, height: H } = img;
+    const m = guideMask(img, rgb);
+    const seen = new Uint8Array(W * H), stack = [], frames = [];
+    for (let s = 0; s < m.length; s++) {
+      if (!m[s] || seen[s]) continue;
+      let x0 = W, y0 = H, x1 = -1, y1 = -1, n = 0;
+      seen[s] = 1; stack.push(s);
+      while (stack.length) {
+        const p = stack.pop(), x = p % W, y = (p - x) / W;
+        n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          const qq = ny * W + nx;
+          if (m[qq] && !seen[qq]) { seen[qq] = 1; stack.push(qq); }
+        }
+      }
+      const w = x1 - x0 + 1, h = y1 - y0 + 1;
+      if (w < 6 || h < 6 || n > 0.6 * w * h) continue; // kein Rahmen (zu klein oder gefüllt)
+      // Liniendicke abschätzen: Pixel / Umfang
+      const t = Math.max(1, Math.round(n / (2 * (w + h))));
+      // innen noch etwas Abstand: an der Rahmenlinie mischt JPG Hilfs- und Hintergrundfarbe
+      const m2 = 2 * t + 2;
+      frames.push({ x: x0, y: y0, w, h, t, inner: { x: x0 + m2, y: y0 + m2, w: w - 2 * m2, h: h - 2 * m2 } });
+    }
+    return { frames: orderRows(frames), mask: m };
   }
 
   /**
-   * Findet die Figuren im Bild.
-   * Rückgabe: {bg, blobs:[{x,y,w,h,mask}], fig} – mask ist w*h (1 = gehört zur Figur).
-   * Flache, dunkle Bodenschatten werden abgetrennt: Es zählen nur Pixel nahe an deutlich
-   * sichtbarem Inhalt.
+   * Bodenschatten abtrennen: flache, dunkle, wenig gesättigte Flächen im unteren Teil einer
+   * Figur, die an den Hintergrund grenzen.
    */
+  function dropShadow(img, b) {
+    const { width: W, data: d } = img;
+    const cand = new Uint8Array(b.w * b.h);
+    for (let y = Math.floor(b.h * 0.6); y < b.h; y++) for (let x = 0; x < b.w; x++) {
+      if (!b.mask[y * b.w + x]) continue;
+      const i = ((b.y + y) * W + b.x + x) * 4;
+      const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+      if (lum(d, i) < 50 && mx - mn < 30) cand[y * b.w + x] = 1;
+    }
+    // Spaltenweise von unten: dunkle Schattenpixel unterhalb des untersten echten Figurpixels entfernen
+    let removed = 0;
+    const yb = Math.floor(b.h * 0.6);
+    for (let x = 0; x < b.w; x++) for (let y = b.h - 1; y >= yb; y--) {
+      const p = y * b.w + x;
+      if (!b.mask[p]) continue;
+      if (!cand[p]) break;
+      b.mask[p] = 0; removed++;
+    }
+    if (!removed) return b;
+    // Rahmen neu bestimmen
+    let x0 = b.w, y0 = b.h, x1 = -1, y1 = -1, n = 0;
+    for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.mask[y * b.w + x]) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (!n) return b;
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, mask = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) mask[y * w + x] = b.mask[(y0 + y) * b.w + x0 + x];
+    return { x: b.x + x0, y: b.y + y0, w, h, n, mask };
+  }
+
   function findBlobs(img, opt = {}) {
     const { width: W, height: H } = img;
     const bg = opt.bg || borderBg(img);
     const dist = bgDist(img, bg);
     const scale = Math.max(1, Math.min(W, H) / 200);
-    const hi = opt.hi ?? 45, lo = opt.lo ?? 12;
-    const core = new Uint8Array(W * H);
-    for (let p = 0; p < core.length; p++) core[p] = dist[p] > hi ? 1 : 0;
-    const dt = distTo(core, W, H);
-    const reach = opt.reach ?? Math.max(1.5, scale * 1.4);
+    const guide = opt.guide ? guideMask(img, opt.guide) : null;
+    const outside = floodOutside(img, dist, opt.tol ?? 24, guide);
+    fillHoles(W, H, dist, outside, Math.round((scale * 2.5) ** 2));
     const fig = new Uint8Array(W * H);
-    for (let p = 0; p < fig.length; p++) fig[p] = dist[p] > lo && dt[p] <= reach ? 1 : 0;
+    for (let p = 0; p < fig.length; p++) fig[p] = outside[p] || (guide && guide[p]) ? 0 : 1;
     // Zusammenhangskomponenten (8er-Nachbarschaft)
     const lab = new Int32Array(W * H).fill(-1);
     const comps = [];
@@ -129,9 +213,9 @@
         const l = lab[(g.y0 + y) * W + g.x0 + x];
         if (l >= 0 && g.ids.has(l)) mask[y * w + x] = 1;
       }
-      return { x: g.x0, y: g.y0, w, h, n: g.n, mask };
+      return opt.keepShadow ? { x: g.x0, y: g.y0, w, h, n: g.n, mask } : dropShadow(img, { x: g.x0, y: g.y0, w, h, n: g.n, mask }, outside);
     });
-    return { bg, blobs: orderRows(blobs) };
+    return { bg, blobs: orderRows(blobs), outside };
   }
 
   /** In Zeilen ordnen (von oben nach unten), in jeder Zeile von links nach rechts */
@@ -251,11 +335,26 @@
       dw = Math.max(1, Math.round(b.w * s)); dh = Math.max(1, Math.round(b.h * s));
       dy = Math.min(th - dh, Math.max(0, ob.y + ob.h - dh));
       dx = Math.min(tw - dw, Math.max(0, Math.round(ob.x + ob.w / 2 - dw / 2)));
+    } else if (opt.scale) {
+      dw = Math.max(1, Math.round(b.w * opt.scale)); dh = Math.max(1, Math.round(b.h * opt.scale));
+      tw = dw; th = dh; dx = dy = 0;
     } else {
       const p = opt.pixel || pixelSize(img, b);
       dw = Math.max(1, Math.round(b.w / p)); dh = Math.max(1, Math.round(b.h / p));
       tw = dw; th = dh; dx = dy = 0;
     }
+    // Randpixel (bis 2 px neben dem Hintergrund) sind bei JPG mit der Hintergrundfarbe vermischt:
+    // sie zählen für die Deckung, aber kaum für die Farbe
+    const edge = new Uint8Array(b.w * b.h);
+    for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) {
+      if (!b.mask[y * b.w + x]) continue;
+      search: for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= b.w || ny >= b.h || !b.mask[ny * b.w + nx]) { edge[y * b.w + x] = 1; break search; }
+      }
+    }
+    const bgc = opt.bg;
+    const nearBg = (r, g, bl) => bgc && Math.max(Math.abs(r - bgc[0]), Math.abs(g - bgc[1]), Math.abs(bl - bgc[2])) < 100;
     // Palette
     let pal;
     if (opt.palette === 'orig' && orig) pal = paletteOf(orig);
@@ -263,7 +362,7 @@
       const samples = [];
       const step = Math.max(1, Math.floor(b.n / 15000));
       let t = 0;
-      for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.mask[y * b.w + x] && t++ % step === 0) { const i = ((b.y + y) * W + b.x + x) * 4; samples.push([d[i], d[i + 1], d[i + 2]]); }
+      for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.mask[y * b.w + x] && !edge[y * b.w + x] && t++ % step === 0) { const i = ((b.y + y) * W + b.x + x) * 4; if (!nearBg(d[i], d[i + 1], d[i + 2])) samples.push([d[i], d[i + 1], d[i + 2]]); }
       pal = kmeans(samples, opt.colors || 32);
     }
     const near = new Map();
@@ -289,10 +388,14 @@
       for (let y = y0; y < y1 && y < b.h; y++) for (let x = x0; x < x1 && x < b.w; x++) {
         all++;
         if (!b.mask[y * b.w + x]) continue;
-        on++; votes[idx(((b.y + y) * W + b.x + x) * 4)]++;
+        on++;
+        const i = ((b.y + y) * W + b.x + x) * 4;
+        if (nearBg(d[i], d[i + 1], d[i + 2])) continue;
+        votes[idx(i)] += edge[y * b.w + x] ? 0.15 : 1;
       }
       if (!all || on / all < 0.5) continue;
       let bk = 0; for (let k = 1; k < pal.length; k++) if (votes[k] > votes[bk]) bk = k;
+      if (!(votes[bk] > 0)) continue;
       const o = ((dy + ty) * tw + dx + tx) * 4;
       O[o] = pal[bk][0]; O[o + 1] = pal[bk][1]; O[o + 2] = pal[bk][2]; O[o + 3] = 255;
     }
@@ -305,7 +408,60 @@
         if (nb) { O[o] = opt.outline[0]; O[o + 1] = opt.outline[1]; O[o + 2] = opt.outline[2]; O[o + 3] = 255; }
       }
     }
+    if (opt.trim) { const bb = root.PNG.bbox(out); if (bb) return root.PNG.crop(out, bb.x, bb.y, bb.w, bb.h); }
     return out;
+  }
+
+  /**
+   * Inhalt eines Zielrahmens freistellen: Hintergrund von den Rahmenkanten her entfernen,
+   * Hilfslinienfarbe ignorieren. Rückgabe wie ein Blob (Bildkoordinaten).
+   */
+  function frameBlob(img, inner, bg, guide, tol = 32) {
+    const sub = root.PNG.crop(img, inner.x, inner.y, inner.w, inner.h);
+    const dist = bgDist(sub, bg);
+    const gm = guide ? guideMask(sub, guide) : null;
+    const outside = floodOutside(sub, dist, tol, gm);
+    fillHoles(inner.w, inner.h, dist, outside, Math.max(4, Math.round((inner.h / 25) ** 2)));
+    const mask = new Uint8Array(inner.w * inner.h);
+    let n = 0;
+    for (let p = 0; p < mask.length; p++) if (!outside[p] && !(gm && gm[p])) { mask[p] = 1; n++; }
+    keepMain(mask, inner.w, inner.h);
+    n = mask.reduce((a, v) => a + v, 0);
+    let b = { x: inner.x, y: inner.y, w: inner.w, h: inner.h, n, mask };
+    // Schatten wie bei freien Figuren abtrennen (Koordinaten relativ zum Ausschnitt)
+    const local = tighten(dropShadow(sub, { ...b, x: 0, y: 0 }, outside));
+    return { ...local, x: local.x + inner.x, y: local.y + inner.y };
+  }
+
+  /** Rahmen eines Blobs auf seinen Inhalt verkleinern */
+  function tighten(b) {
+    let x0 = b.w, y0 = b.h, x1 = -1, y1 = -1, n = 0;
+    for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.mask[y * b.w + x]) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (!n) return { ...b, n: 0 };
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, mask = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) mask[y * w + x] = b.mask[(y0 + y) * b.w + x0 + x];
+    return { x: b.x + x0, y: b.y + y0, w, h, n, mask };
+  }
+
+  /** Nur die Hauptfigur und größere Teile behalten, JPG-Krümel am Rand verwerfen */
+  function keepMain(mask, W, H) {
+    const lab = new Int32Array(W * H).fill(-1), sizes = [], st = [];
+    for (let s0 = 0; s0 < mask.length; s0++) {
+      if (!mask[s0] || lab[s0] >= 0) continue;
+      const id = sizes.length; let n = 0;
+      lab[s0] = id; st.push(s0);
+      while (st.length) {
+        const p = st.pop(), x = p % W; n++;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx, q = p + dy * W + dx;
+          if (nx < 0 || nx >= W || q < 0 || q >= mask.length || !mask[q] || lab[q] >= 0) continue;
+          lab[q] = id; st.push(q);
+        }
+      }
+      sizes.push(n);
+    }
+    const max = Math.max(0, ...sizes);
+    for (let p = 0; p < mask.length; p++) if (mask[p] && sizes[lab[p]] < max * 0.03) mask[p] = 0;
   }
 
   /** Ausschnitt eines Blobs als Vorschaubild (Originalauflösung, Hintergrund transparent) */
@@ -319,5 +475,5 @@
     return out;
   }
 
-  root.Blobs = { findBlobs, assign, render, pixelSize, blobImage, borderBg };
+  root.Blobs = { findBlobs, findFrames, frameBlob, assign, render, pixelSize, blobImage, borderBg, orderRows };
 })(typeof window !== 'undefined' ? window : globalThis);

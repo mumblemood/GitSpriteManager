@@ -25,7 +25,7 @@ const shot=async(p,n)=>p.screenshot({path:'/tmp/shot_'+n+'.png'});
  await p.click('button[data-dir="packs/beispiel_pack/figuren"]');await sleep(1000);
  const fc=await p.$$('.card');for(const c of fc.slice(0,2)) await (await c.$('input')).click();
  console.log('sel',await p.$eval('#selInfo',e=>e.textContent));
- await p.click('#btnExport');await p.waitForSelector('#dlgExport[open]');await sleep(800);
+ await p.click('#btnExport');await p.waitForSelector('#dlgExport[open]');await sleep(800);if(await p.$eval('#exGuide',e=>e.checked)){await p.click('#exGuide');await sleep(500);}
  console.log('exInfo',await p.$eval('#exInfo',e=>e.textContent));await shot(p,'2_export');
  await p.click('#exGo');await sleep(2500);
  const files=fs.readdirSync(DL);console.log('downloads',files);

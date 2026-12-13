@@ -72,21 +72,6 @@ Der Import öffnet im Vollbild (X oben rechts schließt, Scrollleiste rechts zum
 
 Das Bild zeigt den Ausschnitt mit den Figuren und je Figur einen Rahmen mit dem Namen des Sprites. Rahmen antippen, verschieben oder an den grünen Punkten ziehen; die Figur wird neu freigestellt. Beim gewählten Rahmen: Zuordnung ändern, Höhe setzen, „Einpassen“ (Rahmen auf die Umrisse der Figur, auch wenn sie abgeschnitten war) und „Rahmen löschen“. Sprites ohne Figur stehen unter „Ohne Figur“: Knopf antippen, dann eine freie Figur antippen oder einen neuen Rahmen ziehen.
 
-## Python-Skript: KI-JPG zu sauberem PNG
-
-`tools/jpg_zu_png.py` macht dasselbe wie der Import „Frei“, aber auf dem eigenen Rechner: Hintergrund und Schatten entfernen, Figuren finden und zuordnen, auf die Zielhöhe (Rasse × Alter) verkleinern, Palette und Alpha bereinigen. Heraus kommen ein PNG-Sheet mit neuem Manifest, das die App im Modus „Raster“ verlustfrei einliest, und die einzelnen Sprites.
-
-```
-pip install pillow numpy
-python tools/jpg_zu_png.py gemini.jpg sheet.json --original sheet.png
-python tools/jpg_zu_png.py gemini.jpg sheet.json --vorschau          # nur Bereiche anzeigen
-python tools/jpg_zu_png.py gemini.jpg sheet.json --bereich haendlerin.png=410,120,90,160
-```
-
-JPG-Randsäume: Ein Randpixel wird als Mischung aus Figurfarbe und Hintergrundfarbe zerlegt. Liegt der Hintergrundanteil über dem Grenzwert, wird es transparent, sonst bekommt es die reine Figurfarbe. In der App stellst du den Grenzwert im Import per Schieberegler ein (Standard 35 %), im Skript mit `--saum 25` (oder `--saum aus`).
-
-Ausgabe neben dem Bild: `<name>_bereiche.png` (Kontrolle), `<name>_sauber.png` + `<name>_sauber.json` (in die App laden), `einzeln/`. Optionen: `--farben original` (Palette des alten Sprites), `--umriss` (1-px-Umriss), `--ausgabe ORDNER`.
-
 ## Gemini-Gem
 
 [docs/gemini-gem-prompt.md](docs/gemini-gem-prompt.md) enthält die Anweisungen für einen Gemini-Gem, der Sheets und Manifeste im Stil von Crownfall bearbeitet und beschreibt.

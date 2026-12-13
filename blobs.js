@@ -697,6 +697,39 @@
   }
 
   /** Rahmen eines Blobs auf seinen Inhalt verkleinern */
+  /**
+   * Hintergrundreste in der Maske entfernen: Pixel nahe der Hintergrundfarbe c und abgedunkelte
+   * Hintergrundfarbe (Schatten, Säume), auch in eingeschlossenen Flächen jeder Größe.
+   * kc = Freistell-Stärke (0 schonend … 2 kräftig). Rückgabe: Blob auf die verbliebene Figur zugeschnitten.
+   */
+  function cleanBlob(img, b, c, kc = 1) {
+    const { width: W, data: d } = img;
+    const m = b.mask.slice(), tol = 36 + 16 * kc;
+    const colored = Math.max(...c) - Math.min(...c) >= 120;
+    const bb = c[0] * c[0] + c[1] * c[1] + c[2] * c[2];
+    // Farbton des Hintergrunds (Buntanteil als Einheitsvektor): JPG-Mischpixel aus Figur und Hintergrund
+    // tragen kräftig diesen Farbton, echte Figurfarben (bei Magenta: Lila, Rot, Haut) kaum
+    const cm = (c[0] + c[1] + c[2]) / 3, cv = c.map((v) => v - cm), cl = Math.hypot(...cv) || 1, u = cv.map((v) => v / cl);
+    const hueMin = Math.max(35, 75 - 25 * kc);
+    for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) {
+      const p = y * b.w + x;
+      if (!m[p]) continue;
+      const i = ((b.y + y) * W + b.x + x) * 4, r = d[i], g = d[i + 1], bl = d[i + 2];
+      let off = Math.max(Math.abs(r - c[0]), Math.abs(g - c[1]), Math.abs(bl - c[2])) <= tol;
+      if (!off && colored) {
+        const t = (r * c[0] + g * c[1] + bl * c[2]) / bb;
+        if (t >= 0.12 && t <= 1.1 && Math.hypot(r - t * c[0], g - t * c[1], bl - t * c[2]) < 18 + (30 + 12 * kc) * t) off = true;
+      }
+      if (!off && colored) {
+        const pm = (r + g + bl) / 3, q0 = r - pm, q1 = g - pm, q2 = bl - pm, pr = q0 * u[0] + q1 * u[1] + q2 * u[2];
+        if (pr > hueMin && Math.hypot(q0 - pr * u[0], q1 - pr * u[1], q2 - pr * u[2]) < 0.4 * pr) off = true;
+      }
+      if (off) m[p] = 0;
+    }
+    const t = tighten({ ...b, mask: m });
+    return t.n ? { ...b, ...t } : b;
+  }
+
   function tighten(b) {
     let x0 = b.w, y0 = b.h, x1 = -1, y1 = -1, n = 0;
     for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.mask[y * b.w + x]) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
@@ -738,5 +771,5 @@
     return out;
   }
 
-  root.Blobs = { mainOnly, keepLinked, tighten, unmix, findBlobs, findFrames, frameBlob, assign, assignByLook, render, pixelSize, blobImage, borderBg, orderRows };
+  root.Blobs = { cleanBlob, mainOnly, keepLinked, tighten, unmix, findBlobs, findFrames, frameBlob, assign, assignByLook, render, pixelSize, blobImage, borderBg, orderRows };
 })(typeof window !== 'undefined' ? window : globalThis);

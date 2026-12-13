@@ -3,7 +3,7 @@
 {
 'use strict';
 
-const VERSION = '2026-12-13i';
+const VERSION = '2026-12-13j';
 const META = 'sprites.meta.json';
 const META_FORMAT = 'gitspritemanager-meta/1';
 const SHEET_FORMAT = 'gitspritesheet/1';
@@ -780,9 +780,9 @@ function importDesc(sp) {
 // Grau = unverändert (global: Standardwert, Figur: übernimmt den allgemeinen Wert). Bezeichnung antippen = zurücksetzen.
 const nColors = (v) => Math.max(2, Math.round(2 ** (1 + 5 * v / 100)));
 const SETS = [
-  { g: 'Freistellen', id: 'cut', label: 'Freistellen', def: 50, txt: (v) => (v < 35 ? 'schont die Figur' : v > 65 ? 'schneidet kräftig' : 'normal') },
+  { g: 'Freistellen', id: 'cut', label: 'Freistellen', def: 50, step: 1, txt: (v) => `${v} · ` + (v < 35 ? 'schont die Figur' : v > 65 ? 'schneidet kräftig' : 'normal') },
   { g: 'Freistellen', id: 'unmix', label: 'JPG-Randsäume', def: 35, txt: (v) => (v >= 100 ? 'nur Farbe reinigen' : `ab ${v} % Hintergrund transparent`) },
-  { g: 'Farbe', id: 'colors', label: 'Farbanzahl', def: 80, txt: (v) => `${nColors(v)} Farben` },
+  { g: 'Farbe', id: 'colors', label: 'Farbanzahl', def: 100, txt: (v) => (v >= 100 ? 'nicht reduziert' : `${nColors(v)} Farben`) },
   { g: 'Farbe', id: 'bright', label: 'Helligkeit', def: 50, txt: (v) => (v === 50 ? 'neutral' : (v > 50 ? '+' : '') + (v - 50) * 2 + ' %') },
   { g: 'Farbe', id: 'contrast', label: 'Kontrast', def: 50, txt: (v) => (v === 50 ? 'neutral' : (v > 50 ? '+' : '') + (v - 50) * 2 + ' %') },
   { g: 'Farbe', id: 'sat', label: 'Sättigung', def: 50, txt: (v) => (v === 0 ? 'grau' : v === 50 ? 'neutral' : (v > 50 ? '+' : '') + (v - 50) * 2 + ' %') },
@@ -792,10 +792,15 @@ const SETS = [
   { g: 'Einpassen', id: 'fitPad', label: 'Abstand', def: 15, txt: (v) => fitPadPx(v) + ' px' },
 ];
 const SET = Object.fromEntries(SETS.map((d) => [d.id, d]));
-const G = (() => { let o = {}; try { o = JSON.parse(localStorage.getItem('gsm.set') || '{}'); } catch {} return Object.fromEntries(SETS.map((d) => [d.id, o[d.id] ?? d.def])); })();
-const saveG = () => { try { localStorage.setItem('gsm.set', JSON.stringify(G)); } catch {} };
+const G = (() => {
+  let o = {}; try { o = JSON.parse(localStorage.getItem('gsm.set') || '{}'); } catch {}
+  // bis 2026-12-13i war die Farbanzahl standardmäßig reduziert (80 = 32 Farben); neuer Standard ist neutral
+  if (!o._v) { if (o.colors === 80) delete o.colors; o._v = 2; try { localStorage.setItem('gsm.set', JSON.stringify(o)); } catch {} }
+  return Object.fromEntries(SETS.map((d) => [d.id, o[d.id] ?? d.def])); })();
+const saveG = () => { try { localStorage.setItem('gsm.set', JSON.stringify({ ...G, _v: 2 })); } catch {} };
 const eff = (b, id) => b?.set?.[id] ?? G[id];
-const cutK = (b) => eff(b, 'cut') / 50;
+// Freistellen: unter 50 quadratisch (feiner im schonenden Bereich), darüber linear bis 2
+const cutK = (b) => { const v = eff(b, 'cut'); return v < 50 ? (v / 50) ** 2 : v / 50; };
 function fitPadPx(v) { const r = imData?.raw || { width: 900, height: 900 }; return Math.round(Math.max(r.width, r.height) * 0.03 * v / 100); }
 const fitPad = (b) => fitPadPx(eff(b, 'fitPad'));
 const fitK = (b) => eff(b, 'fitTol') / 50;
@@ -805,7 +810,7 @@ function renderOpt(b) {
   const o = eff(b, 'outline');
   return {
     // beim Bearbeiten vorhandener Sprites erst entmischen, wenn der Regler verändert wurde (sonst bleibt alles bitgenau)
-    unmix: imData?.edit && eff(b, 'unmix') === SET.unmix.def ? null : eff(b, 'unmix') / 100, cover: 0.25 + 0.5 * (eff(b, 'cut') / 100), nearBg: 100 * cutK(b), colors: nColors(eff(b, 'colors')), colorsSet: eff(b, 'colors') !== SET.colors.def,
+    unmix: imData?.edit && eff(b, 'unmix') === SET.unmix.def ? null : eff(b, 'unmix') / 100, cover: 0.25 + 0.5 * (eff(b, 'cut') / 100), nearBg: 40 + 60 * cutK(b), cutK: cutK(b), colors: nColors(eff(b, 'colors')), colorsSet: eff(b, 'colors') !== SET.colors.def,
     adjust: { bright: (eff(b, 'bright') - 50) * 2.4, contrast: (eff(b, 'contrast') / 50) ** 1.3, sat: eff(b, 'sat') / 50 },
     outline: o > 0 ? [20, 12, 28] : null, outlineMix: 0.3 + 0.7 * o / 100,
   };
@@ -814,7 +819,7 @@ function renderOpt(b) {
 function sliderRow(d, scope) {
   const el = document.createElement('div');
   el.className = 'srow'; el.dataset.id = d.id;
-  el.innerHTML = `<button type="button" class="slabel" title="Antippen: ${scope === 'g' ? 'Standardwert' : 'allgemeinen Wert'} übernehmen">${esc(d.label)}</button><span class="sval"></span><input type="range" min="0" max="100" step="5" aria-label="${esc(d.label)}">`;
+  el.innerHTML = `<button type="button" class="slabel" title="Antippen: ${scope === 'g' ? 'Standardwert' : 'allgemeinen Wert'} übernehmen">${esc(d.label)}</button><span class="sval"></span><input type="range" min="0" max="100" step="${d.step || 5}" aria-label="${esc(d.label)}">`;
   const inp = el.querySelector('input');
   const cur = () => (scope === 'g' ? G[d.id] : eff(imData.blobs[scope], d.id));
   const changed = () => (scope === 'g' ? G[d.id] !== d.def : imData.blobs[scope]?.set?.[d.id] != null);
@@ -930,6 +935,8 @@ async function buildImport() {
   }
   const grow = $('imGrow').checked, clean = $('imClean').checked;
   const fopt0 = { size: $('imSize').value, palette: $('imPal').value, bg: man.raster?.hintergrund ? hexRgb(man.raster.hintergrund) : null, unmixBg: imData.edit ? [255, 0, 255] : imData.bgc?.rgb || null };
+  // Hintergrundreste innerhalb der Figur (eingeschlossene Flächen, Schatten in Hintergrundfarbe) immer entfernen – nicht beim Bearbeiten vorhandener Sprites
+  if (!imData.edit && !imData.bgc?.alpha) fopt0.cleanBg = imData.bgc?.rgb || fopt0.bg;
   refreshSliders();
   const rows = [];
   for (const [k, sp] of man.sprites.entries()) {
@@ -945,8 +952,8 @@ async function buildImport() {
         const bi = imData.assign[k];
         r.blob = bi;
         if (bi >= 0) {
-          const b = imData.blobs[bi];
-          const fopt = { ...fopt0, ...renderOpt(b) };
+          const fopt = { ...fopt0, ...renderOpt(imData.blobs[bi]) };
+          const b = fopt.cleanBg ? Blobs.cleanBlob(raw, imData.blobs[bi], fopt.cleanBg, fopt.cutK) : imData.blobs[bi];
           const th = targetH(sp, k);
           if (th) r.img = Blobs.render(raw, b, before, { ...fopt, scale: th / b.h, trim: true });
           else if (fopt.size === 'ziel' && b.frameH && sp.ziel) r.img = Blobs.render(raw, b, before, { ...fopt, scale: sp.ziel.hoehe / b.frameH, trim: true });

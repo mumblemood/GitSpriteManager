@@ -3,7 +3,7 @@
 {
 'use strict';
 
-const VERSION = '2026-12-13e';
+const VERSION = '2026-12-13f';
 const META = 'sprites.meta.json';
 const META_FORMAT = 'gitspritemanager-meta/1';
 const SHEET_FORMAT = 'gitspritesheet/1';
@@ -864,6 +864,7 @@ async function buildImport() {
     + warn.map((w) => `<br><span style="color:var(--gold)">${esc(w)}</span>`).join('');
   const list = free ? rows : [...changed, ...errs];
   const urls = await Promise.all(list.map(async (r) => [r.before ? await imgUrl(r.before) : '', r.img ? await imgUrl(r.img) : '']));
+  imData.afterUrl = new Map(list.map((r, i) => [r.k, { url: urls[i][1], img: r.img }]));
   $('imList').innerHTML = list.map((r, k) => {
     const i = rows.indexOf(r);
     const what = [r.imgChanged && 'Bild', r.descChanged && 'Beschreibung'].filter(Boolean).join(' + ');
@@ -898,7 +899,11 @@ const ICON = {
 let ed = null; // laufende Geste
 const ptrs = new Map(); // aktive Finger/Zeiger für Pinch-Zoom
 function framePad() { const r = imData.raw; return Math.max(2, Math.round(Math.min(r.width, r.height) / 100)); }
-function fitPad() { const r = imData.raw; return Math.max(2, Math.round(Math.min(r.width, r.height) / 250)); }
+// Einpass-Regler (0–100): Toleranz, kleine Teile, Abstand
+const fitVal = (id) => +$(id).value;
+function fitPad() { const r = imData?.raw || { width: 900, height: 900 }; return Math.round(Math.max(r.width, r.height) * 0.03 * fitVal('fpPad') / 100); }
+const fitK = () => fitVal('fpTol') / 50;
+const fitParts = () => { const v = fitVal('fpParts') / 100; return { gap: 0.25 * v * v + 0.06 * v, part: v >= 1 ? 1 : 0.1 + 0.8 * v }; };
 function ensureFrames() {
   const { raw } = imData, p = framePad();
   for (const b of imData.blobs) if (b.fw == null) {
@@ -998,6 +1003,16 @@ function drawManual() {
     const left = Math.min(cv.width - 40, Math.max(0, (b.fx + b.fw - cam.x) * f + 6)) * k, top = Math.min(cv.height - 80, Math.max(0, (b.fy - cam.y) * f)) * k;
     fb.style.left = left + 'px'; fb.style.top = top + 'px'; fb.hidden = false;
   } else fb.hidden = true;
+  const fpOn = imData.fitOpen != null && imData.fitOpen === imData.sel && !ed;
+  $('imFitPanel').hidden = !fpOn;
+  if (fpOn) { // Panel auf die Seite, wo der Rahmen nicht ist
+    const b = imData.blobs[imData.sel], left = (b.fx + b.fw / 2 - cam.x) * f < cv.width / 2;
+    $('imFitPanel').style.left = left ? 'auto' : '8px'; $('imFitPanel').style.right = left ? '8px' : 'auto';
+  }
+  if (fpOn) { // Live-Vorschau des fertigen Sprites
+    const a = imData.afterUrl?.get(ownerOf(imData.sel));
+    $('fpPrev').innerHTML = a?.url ? `<img class="px" src="${a.url}" alt="Vorschau" style="height:${Math.min(160, a.img.height * 3)}px"><span>${a.img.width} × ${a.img.height} px</span>` : '<span class="hint">Freie Figur: erst einem Sprite zuordnen</span>';
+  }
   $('imZoomTxt').textContent = Math.round(cam.s / cam.s0 * 100) + ' %';
   drawSide();
 }
@@ -1042,6 +1057,11 @@ function deleteFrame(j) {
 async function fitFrame(j) {
   const { raw } = imData;
   let b = imData.blobs[j];
+  // Ausgangsrahmen merken: Regler-Änderungen passen immer wieder von hier aus ein
+  b.fitBase ||= { fx: b.fx, fy: b.fy, fw: b.fw, fh: b.fh };
+  const base = b.fitBase;
+  if (await refreeze(j, { x: base.fx, y: base.fy, w: base.fw, h: base.fh }, true, true) === false) { status('Im Rahmen wurde keine Figur gefunden. Toleranz kleiner stellen?', 'err', 4000); return; }
+  b = imData.blobs[j];
   for (let it = 0; it < 6; it++) {
     const t = { l: b.x <= b.fx + 1, r: b.x + b.w >= b.fx + b.fw - 1, o: b.y <= b.fy + 1, u: b.y + b.h >= b.fy + b.fh - 1 };
     if (!t.l && !t.r && !t.o && !t.u) break;
@@ -1049,28 +1069,30 @@ async function fitFrame(j) {
     const x0 = Math.max(0, b.fx - (t.l ? gx : 0)), y0 = Math.max(0, b.fy - (t.o ? gy : 0));
     const x1 = Math.min(raw.width, b.fx + b.fw + (t.r ? gx : 0)), y1 = Math.min(raw.height, b.fy + b.fh + (t.u ? gy : 0));
     if (x1 - x0 === b.fw && y1 - y0 === b.fh) break; // Bildrand erreicht
-    if (await refreeze(j, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, true) === false) break;
+    if (await refreeze(j, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, true, true) === false) break;
     b = imData.blobs[j];
   }
   const p = fitPad();
   Object.assign(b, { fx: Math.max(0, b.x - p), fy: Math.max(0, b.y - p) });
   b.fw = Math.min(raw.width, b.x + b.w + p) - b.fx; b.fh = Math.min(raw.height, b.y + b.h + p) - b.fy;
   b.manual = true;
+  imData.fitOpen = j;
   await buildImport();
 }
-async function refreeze(j, rect, keep) {
+async function refreeze(j, rect, keep, fit) {
   const { raw } = imData;
   const r = { x: Math.max(0, rect.x), y: Math.max(0, rect.y) };
   r.w = Math.min(raw.width, rect.x + rect.w) - r.x; r.h = Math.min(raw.height, rect.y + rect.h) - r.y;
   if (r.w < 4 || r.h < 4) return false;
-  let b = Blobs.frameBlob(raw, r, imData.bgc, imData.guide, cutK());
+  let b = Blobs.frameBlob(raw, r, imData.bgc, imData.guide, fit ? fitK() : cutK());
   // beim Neu-Freistellen nur die Teile behalten, die zur bisherigen Figur gehören
-  if (keep && j != null && b.n) b = Blobs.keepLinked(b, imData.blobs[j]);
+  if (keep && j != null && b.n && !fit) b = Blobs.keepLinked(b, imData.blobs[j]);
   // angeschnittene Nachbarn im Rahmen verwerfen
-  if (b.n) b = Blobs.mainOnly(b, r);
+  if (b.n) b = Blobs.mainOnly(b, r, fit ? fitParts() : {});
   if (!b.n) { if (!keep) status('In diesem Rahmen ist keine Figur (nur Hintergrund).', 'err', 5000); return false; }
   Object.assign(b, { fx: r.x, fy: r.y, fw: r.w, fh: r.h, manual: keep ? imData.blobs[j].manual : true });
   if (j != null && imData.blobs[j].frameH) b.frameH = imData.blobs[j].frameH;
+  if (j != null && keep && imData.blobs[j].fitBase) b.fitBase = imData.blobs[j].fitBase;
   const url = await imgUrl(Blobs.blobImage(raw, b));
   if (j == null) { imData.blobs.push(b); imData.blobUrls.push(url); return imData.blobs.length - 1; }
   imData.blobs[j] = b; imData.blobUrls[j] = url; return j;
@@ -1170,6 +1192,7 @@ async function refreeze(j, rect, keep) {
     }
     const b = imData.blobs[g.j];
     if (cancel || !g.moved) { Object.assign(b, g.start); drawManual(); return; }
+    imData.fitOpen = null;
     const ok = await refreeze(g.j, { x: b.fx, y: b.fy, w: b.fw, h: b.fh });
     if (ok === false) Object.assign(b, g.start);
     await buildImport();
@@ -1199,6 +1222,27 @@ async function refreeze(j, rect, keep) {
     if (imData?.blobs && $('dlgImport').open) { imData.cam = null; drawManual(); }
   });
   $('imFitBtn').onclick = () => imData.sel != null && fitFrame(imData.sel);
+  let fitTimer = null, fitBusy = false;
+  const fitText = () => {
+    const t = fitVal('fpTol'), q = fitVal('fpParts');
+    $('fpTolTxt').textContent = t < 35 ? 'schont die Figur' : t > 65 ? 'schneidet kräftig' : 'normal';
+    $('fpPartsTxt').textContent = q === 0 ? 'nur das Hauptteil' : q < 35 ? 'nur sehr nahe Teile' : q > 65 ? 'auch weiter entfernte Teile' : 'nahe Teile (Schwertspitze, Feder)';
+    $('fpPadTxt').textContent = fitPad() + ' px';
+  };
+  for (const id of ['fpTol', 'fpParts', 'fpPad']) {
+    try { const v = localStorage.getItem('gsm.' + id); if (v != null) $(id).value = v; } catch {}
+    $(id).oninput = () => {
+      fitText();
+      clearTimeout(fitTimer);
+      fitTimer = setTimeout(async () => {
+        try { localStorage.setItem('gsm.' + id, $(id).value); } catch {}
+        if (fitBusy || imData?.fitOpen == null) return;
+        fitBusy = true; try { await fitFrame(imData.fitOpen); } finally { fitBusy = false; }
+      }, 120);
+    };
+  }
+  $('fpClose').onclick = () => { imData.fitOpen = null; drawManual(); };
+  fitText();
   $('imDelBtn').onclick = () => imData.sel != null && deleteFrame(imData.sel);
 }
 $('imClean').onchange = () => buildImport();

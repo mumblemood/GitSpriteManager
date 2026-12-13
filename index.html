@@ -113,6 +113,11 @@ dialog.full .rev{max-height:none;overflow:visible}
 .fbtns{position:absolute;display:flex;flex-direction:column;gap:4px;z-index:2}
 .fbtns button{background:#1d3b27;border:1px solid #7ed99a;color:#7ed99a}
 .fbtns button.danger{background:#3b1d22;border-color:var(--red);color:var(--red)}
+.fitpanel{position:absolute;left:8px;bottom:8px;width:min(300px,calc(100% - 16px));background:#14121ce8;border:1px solid #7ed99a;border-radius:10px;padding:8px 12px 10px;z-index:3}
+.fitpanel .fph{display:flex;align-items:center;justify-content:space-between;color:#7ed99a}
+.fitpanel .fph button{width:30px;height:30px;padding:0}
+.fitpanel label{margin:6px 0 0;font-size:12px}.fitpanel label span{color:var(--ink);float:right}
+.stage:not(.full) .fitpanel{position:static;width:auto;border-radius:0 0 10px 10px;border-width:1px 0 0}.fpprev{display:flex;align-items:flex-end;gap:8px;justify-content:center;padding:6px;border-radius:8px;margin-top:4px;min-height:40px}.fpprev img{image-rendering:pixelated}.fpprev span{font-size:11px;color:var(--ink);background:#14121ccc;padding:1px 4px;border-radius:4px}.fitpanel input[type=range]{width:100%;margin:2px 0}
 dialog::backdrop{background:#07060bcc}
 dialog form,dialog .in{padding:20px 22px}
 dialog h2{font-size:24px;color:var(--gold);margin-bottom:8px}
@@ -264,6 +269,13 @@ dialog .note{font-size:13px;color:var(--mute)}
     <div class="stage" id="imStage">
       <canvas id="imCanvas"></canvas>
       <div class="ztools"><button type="button" id="imZoomOut" title="Verkleinern" aria-label="Verkleinern">−</button><span id="imZoomTxt">100 %</span><button type="button" id="imZoomIn" title="Vergrößern" aria-label="Vergrößern">+</button><button type="button" id="imZoomReset" title="Ganzes Bild" aria-label="Ganzes Bild"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 12h6M12 9v6"/></svg></button><button type="button" id="imFull" title="Vollbild" aria-label="Vollbild"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
+      <div class="fitpanel" id="imFitPanel" hidden>
+        <div class="fph"><b>Einpassen</b><button type="button" id="fpClose" aria-label="Schließen" title="Schließen">✕</button></div>
+        <div class="fpprev check" id="fpPrev"></div>
+        <label for="fpTol">Toleranz <span id="fpTolTxt"></span></label><input type="range" id="fpTol" min="0" max="100" step="5" value="50">
+        <label for="fpParts">Kleine Teile mitnehmen <span id="fpPartsTxt"></span></label><input type="range" id="fpParts" min="0" max="100" step="5" value="50">
+        <label for="fpPad">Abstand zum Rahmen <span id="fpPadTxt"></span></label><input type="range" id="fpPad" min="0" max="100" step="5" value="15">
+      </div>
       <div class="fbtns" id="imFrameBtns" hidden><button type="button" id="imFitBtn" title="Einpassen: Rahmen an die Umrisse der Figur anpassen" aria-label="Einpassen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 8V3h5M21 8V3h-5M3 16v5h5M21 16v5h-5"/><rect x="8" y="7" width="8" height="10" rx="1"/></svg></button><button type="button" id="imDelBtn" class="danger" title="Rahmen löschen" aria-label="Rahmen löschen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></div>
     </div>
     <div class="edbar" id="imSel"></div>

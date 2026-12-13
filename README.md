@@ -61,9 +61,9 @@ Figuren haben eine feste sichtbare Höhe je Rasse und Alter (Tabelle unter „Gr
 
 „Für KI-Bearbeitung vorbereiten“ im Export bringt jede Figur auf ihre Zielhöhe, legt einen Rahmen in Cyan um die Zielfläche und füllt den Hintergrund mit einer wählbaren Farbe. Der Import findet die Rahmen auch in skalierten JPGs wieder, entfernt Hintergrund (nur von außen, per Flutfüllung), Rahmen und Bodenschatten und rechnet jede Figur auf ihre Zielhöhe herunter. Ohne Rahmen erkennt der Import die Figuren frei.
 
-## Bereiche von Hand setzen
+## Rahmen im Import bearbeiten
 
-Im Import-Modus „Frei“ und „Zielrahmen“ zeigt der Dialog das ganze Bild mit allen erkannten Bereichen. Sprite in der Auswahl „Bereich von Hand setzen für“ wählen und im Bild ein Rechteck um die Figur ziehen (Maus oder Finger). Der Hintergrund wird dann nur innerhalb dieses Rechtecks entfernt, und die Figur wird dem Sprite zugeordnet. Grün: gewähltes Sprite, Gold: zugeordnet, Grau: frei, gestrichelt: von Hand gesetzt.
+Im Import (Modus „Zielrahmen“ oder „Frei“) zeigt der Dialog das ganze Bild mit einem Rahmen je erkannter Figur und dem Namen des zugeordneten Sprites. Rahmen antippen, dann verschieben oder an den grünen Punkten (Kanten, Ecken) vergrößern; die Figur wird im neuen Rahmen neu freigestellt. Unter dem Bild lässt sich die Zuordnung des gewählten Rahmens ändern. Sprites ohne Figur stehen als Knöpfe unter „Ohne Figur“: Knopf antippen, dann eine freie (gestrichelte) Figur antippen oder einen neuen Rahmen ziehen. Eine Zeile in der Liste antippen wählt ihren Rahmen. Lesart, Größe, Farben, Umriss und Randsäume liegen unter „Einstellungen“ und sind automatisch vorbelegt.
 
 ## Python-Skript: KI-JPG zu sauberem PNG
 

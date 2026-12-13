@@ -83,7 +83,7 @@ main{display:flex;flex-direction:column;overflow:hidden}
 [hidden]{display:none!important}
 .pklist{max-height:34vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:2px 12px;margin-top:6px}.pklist label.row{align-items:flex-start;margin:10px 0}.pklist input{margin-top:4px}
 .sz{border-collapse:collapse;width:100%}.sz th,.sz td{padding:4px 6px;text-align:left;font-size:14px}.sz input{width:80px}
-.manual{margin-top:6px}.mrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.mrow label{margin:0}.mrow select{width:auto;max-width:100%}.mcanvas{border-radius:10px;overflow:auto;max-height:540px;margin-top:6px}.unmix{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0;font-size:14px}.unmix label{display:flex;gap:8px;align-items:center}#imUnmixTxt{color:var(--muted,#9a93ad);font-size:12px;flex-basis:100%}.unmix input[type=range]{flex:1;min-width:140px}.mcanvas canvas{display:block;touch-action:none;cursor:crosshair;max-width:100%}
+.manual{margin-top:6px}.mrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.mrow label{margin:0}.mrow select{width:auto;max-width:100%}.mcanvas{border-radius:10px;overflow:hidden;margin-top:6px;width:fit-content;max-width:100%}.unmix{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0;font-size:14px}.unmix label{display:flex;gap:8px;align-items:center}#imUnmixTxt{color:var(--muted,#9a93ad);font-size:12px;flex-basis:100%}.unmix input[type=range]{flex:1;min-width:140px}.editor{margin:10px 0}.edbar{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;font-size:13px;margin:8px 0;min-height:30px}.edbar select{width:auto;margin:0}.edbar label{margin:0}.edbar .hint{color:var(--muted,#9a93ad);font-size:12px}.chip{padding:4px 10px;border-radius:999px;font-size:12px}.chip.on{background:#7ed99a;color:#14121c;border-color:#7ed99a}details.opts{margin:8px 0;font-size:14px}details.opts summary{cursor:pointer;color:var(--muted,#9a93ad)}#imList .it{cursor:pointer}.mcanvas canvas{display:block;touch-action:none;max-width:100%}
 .empty{color:var(--mute);text-align:center;padding:40px 16px}
 .pending{margin-top:18px;padding:12px;border:1px dashed var(--gold);border-radius:10px}
 .pending p{margin:0 0 8px;font-size:14px}
@@ -224,6 +224,13 @@ dialog .note{font-size:13px;color:var(--mute)}
 <dialog id="dlgImport"><div class="in">
   <h2>Sheet importieren</h2>
   <p class="note" id="imInfo"></p>
+  <div class="only-free editor">
+    <div class="mcanvas check"><canvas id="imCanvas"></canvas></div>
+    <div class="edbar" id="imSel"></div>
+    <div class="edbar missing" id="imMissing"></div>
+    <p class="note">Gold: zugeordnete Figur, gestrichelt: freie Figur, grün: gewählter Rahmen. Nach dem Verschieben oder Vergrößern wird die Figur im Rahmen neu freigestellt.</p>
+  </div>
+  <details class="opts"><summary>Einstellungen</summary>
   <div class="cols">
     <div><label for="imMode">Lesart</label><select id="imMode"><option value="rahmen">Zielrahmen (Export für KI)</option><option value="raster">Raster: Positionen aus dem Manifest</option><option value="frei">Frei: Figuren automatisch erkennen</option></select></div>
     <div class="only-free"><label for="imSize">Größe</label><select id="imSize"><option value="ziel">Zielhöhe aus der Größentabelle</option><option value="orig">Wie das alte Sprite</option><option value="raster">Erkanntes Pixelraster (neue Größe)</option></select></div>
@@ -233,14 +240,9 @@ dialog .note{font-size:13px;color:var(--mute)}
   <div class="row only-free unmix"><label><input type="checkbox" id="imUnmix" checked> JPG-Randsäume entfernen</label>
     <input type="range" id="imUnmixVal" min="5" max="95" step="5" value="35" aria-label="Grenzwert Hintergrundanteil">
     <span id="imUnmixTxt"></span></div>
-  <div class="blobs only-free" id="imBlobs"></div>
-  <div class="only-free manual">
-    <div class="mrow"><label for="imManSel">Bereich von Hand setzen für</label><select id="imManSel"></select></div>
-    <p class="note">Sprite wählen, dann im Bild ein Rechteck um die Figur ziehen. Der Hintergrund im Rechteck wird entfernt, die Figur ersetzt die bisherige Zuordnung. Grün: gewähltes Sprite, Gold: zugeordnet, Grau: frei, gestrichelt: von Hand.</p>
-    <div class="mcanvas check"><canvas id="imCanvas"></canvas></div>
-  </div>
   <label class="row only-raster"><input type="checkbox" id="imClean"> Bild bereinigen (für JPG oder Bilder ohne Transparenz): Hintergrund entfernen, Farben auf die Originalpalette setzen</label>
   <label class="row only-raster"><input type="checkbox" id="imGrow"> Größenänderung erlauben: Inhalt, der über den alten Rand hinaus in die Zelle reicht, vergrößert das Sprite</label>
+  </details>
   <div class="rev" id="imList"></div>
   <div class="acts"><button id="imCancel">Abbrechen</button><button class="primary" id="imGo">Übernehmen</button></div>
 </div></dialog>

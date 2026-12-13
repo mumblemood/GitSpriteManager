@@ -3,7 +3,7 @@
 {
 'use strict';
 
-const VERSION = '2026-12-13b';
+const VERSION = '2026-12-13c';
 const META = 'sprites.meta.json';
 const META_FORMAT = 'gitspritemanager-meta/1';
 const SHEET_FORMAT = 'gitspritesheet/1';
@@ -719,7 +719,7 @@ async function buildImport() {
   const mode = $('imMode').value, free = mode !== 'raster';
   document.querySelectorAll('.only-raster').forEach((e) => (e.hidden = free));
   document.querySelectorAll('.only-free').forEach((e) => (e.hidden = !free));
-  if (imData.blobMode !== mode) { imData.blobs = null; imData.blobMode = mode; }
+  if (imData.blobMode !== mode) { imData.blobs = null; imData.blobMode = mode; imData.sel = imData.pend = null; }
   const warn = [...imData.warn];
   let sheet = raw;
   if (!free) {
@@ -746,7 +746,7 @@ async function buildImport() {
       }
       if (frames) {
         const bgFb = bgc || Blobs.borderBg(raw);
-        imData.blobs = frames.map((f) => ({ ...Blobs.frameBlob(raw, f.inner, bgFb, guide), frameH: f.inner.h }));
+        imData.blobs = frames.map((f) => ({ ...Blobs.frameBlob(raw, f.inner, bgFb, guide), frameH: f.inner.h, fx: f.inner.x, fy: f.inner.y, fw: f.inner.w, fh: f.inner.h }));
         imData.assign = imData.sized ? man.sprites.map((_, k) => k) : Blobs.assign(man.sprites, frames.map((f) => ({ x: f.inner.x, y: f.inner.y, w: f.inner.w, h: f.inner.h })), raw, man.raster);
       }
     }
@@ -766,7 +766,7 @@ async function buildImport() {
   if (free) {
     const used = new Set(imData.assign.filter((i) => i >= 0));
     const what = imData.blobs[0]?.frameH ? 'Zielrahmen' : 'Figuren';
-    warn.unshift((imData.frameNote ? imData.frameNote + ' ' : '') + `${imData.blobs.length} ${what} erkannt, ${man.sprites.length} Sprites im Manifest` + (imData.blobs.length - used.size ? `, ${imData.blobs.length - used.size} ohne Zuordnung` : '') + '. Zuordnung bitte prüfen und bei Bedarf über die Auswahl korrigieren.');
+    warn.unshift((imData.frameNote ? imData.frameNote + ' ' : '') + `${imData.blobs.length} ${what} erkannt, ${man.sprites.length} Sprites im Manifest` + (imData.blobs.length - used.size ? `, ${imData.blobs.length - used.size} ohne Zuordnung` : '') + '. Bitte im Bild prüfen: Rahmen lassen sich verschieben und vergrößern.');
   }
   const grow = $('imGrow').checked, clean = $('imClean').checked;
   const fopt = { size: $('imSize').value, palette: $('imPal').value, colors: 32, outline: $('imOutline').checked ? [20, 12, 28] : null, bg: man.raster?.hintergrund ? hexRgb(man.raster.hintergrund) : null,
@@ -859,36 +859,42 @@ async function buildImport() {
       <div class="pv check">${urls[k][0] ? `<img class="px" src="${urls[k][0]}" alt="vorher">` : ''}</div><span>→</span>
       <div class="pv check">${urls[k][1] ? `<img class="px" src="${urls[k][1]}" alt="nachher">` : ''}</div>
       <div class="t"><b>${esc(r.path)}</b>${r.error ? `<span class="w">Fehler: ${esc(r.error)}</span>` : `<span>${esc(what || 'unverändert')}</span>`}
-      ${free ? `<br><select data-k="${r.k}" aria-label="Figur zuordnen"><option value="-1">keine Figur</option>${imData.blobs.map((b, j) => `<option value="${j}" ${j === r.blob ? 'selected' : ''}>Figur ${j + 1} (${b.w} × ${b.h} px)</option>`).join('')}</select>` : ''}
       ${r.notes.map((n) => `<br><span class="w">${esc(n)}</span>`).join('')}
       ${r.descChanged ? `<span class="old ds">${esc(r.oldDesc.beschreibung || '(leer)')}</span><span class="ds" title="${esc(r.desc.beschreibung)}">${esc(r.desc.beschreibung || '(leer)')}${r.desc.tags.length ? ' · ' + esc(r.desc.tags.join(', ')) : ''}</span>` : ''}</div></div>`;
   }).join('') || '<div class="empty">Keine Änderungen gegenüber dem Repo gefunden.</div>';
   $('imGo').disabled = !changed.length;
-  $('imList').querySelectorAll('select[data-k]').forEach((sel) => (sel.onchange = () => {
-    const k = +sel.dataset.k, v = +sel.value;
-    // eine Figur gehört höchstens zu einem Sprite
-    if (v >= 0) imData.assign.forEach((b, j) => { if (b === v && j !== k) imData.assign[j] = -1; });
-    imData.assign[k] = v;
-    buildImport();
+  // Zeile antippen: Rahmen der Figur im Bild wählen
+  if (free) $('imList').querySelectorAll('.it').forEach((el) => (el.onclick = (e) => {
+    if (e.target.matches('input')) return;
+    const r = rows[+el.querySelector('input').dataset.i];
+    if (r.blob >= 0) { imData.sel = r.blob; imData.pend = null; } else { imData.pend = r.k; imData.sel = null; }
+    drawManual(); $('imCanvas').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }));
   // Erkannte Figuren als Übersicht
   if (free) drawManual();
-  $('imBlobs').innerHTML = free ? imData.blobs.map((b, j) => {
-    const owner = imData.assign.indexOf(j);
-    return `<figure><div class="pv check"><img src="${imData.blobUrls[j]}" alt=""></div><figcaption>Figur ${j + 1}<br>${owner >= 0 ? esc(baseOf(man.sprites[owner].pfad)) : '<span class="w">frei</span>'}</figcaption></figure>`;
-  }).join('') : '';
 }
 $('imGrow').onchange = () => buildImport();
 
-// ---------- Bereiche von Hand setzen ----------
-let drag = null;
+// ---------- Rahmen bearbeiten ----------
+// Jede erkannte Figur hat einen Rahmen (fx, fy, fw, fh in Bildpixeln). Rahmen lassen sich verschieben und
+// an Kanten und Ecken ziehen; danach wird die Figur im neuen Rahmen neu freigestellt. Neue Rahmen gibt es
+// nur für Sprites, zu denen keine Figur gefunden wurde.
+let ed = null; // laufende Geste
+function framePad() { const r = imData.raw; return Math.max(2, Math.round(Math.min(r.width, r.height) / 100)); }
+function ensureFrames() {
+  const { raw } = imData, p = framePad();
+  for (const b of imData.blobs) if (b.fw == null) {
+    b.fx = Math.max(0, b.x - p); b.fy = Math.max(0, b.y - p);
+    b.fw = Math.min(raw.width, b.x + b.w + p) - b.fx; b.fh = Math.min(raw.height, b.y + b.h + p) - b.fy;
+  }
+}
+const ownerOf = (j) => imData.assign.indexOf(j);
 function drawManual() {
   const { raw, man } = imData;
-  const sel = $('imManSel'), prev = sel.value;
-  sel.innerHTML = man.sprites.map((sp, k) => `<option value="${k}">${esc(baseOf(sp.pfad))}${imData.assign[k] < 0 ? ' (ohne Bereich)' : ''}</option>`).join('');
-  sel.value = prev !== '' && +prev < man.sprites.length ? prev : String(Math.max(0, imData.assign.indexOf(-1)));
-  const cv = $('imCanvas'), box = cv.parentElement;
-  const f = Math.min(1, (box.clientWidth || 700) / raw.width, 520 / raw.height);
+  ensureFrames();
+  if (imData.sel != null && imData.sel >= imData.blobs.length) imData.sel = null;
+  const cv = $('imCanvas'), box = cv.parentElement.parentElement;
+  const f = Math.min(1.5, (box.clientWidth || 700) / raw.width, Math.max(360, innerHeight * 0.62) / raw.height);
   imData.cf = f;
   cv.width = Math.round(raw.width * f); cv.height = Math.round(raw.height * f);
   if (!imData.rawCanvas) {
@@ -899,47 +905,145 @@ function drawManual() {
   const g = cv.getContext('2d');
   g.imageSmoothingEnabled = false;
   g.drawImage(imData.rawCanvas, 0, 0, cv.width, cv.height);
-  g.font = '600 12px Inter, sans-serif';
-  const cur = +sel.value;
-  imData.blobs.forEach((b, j) => {
-    const owner = imData.assign.indexOf(j);
-    g.strokeStyle = owner === cur ? '#7ed99a' : owner >= 0 ? '#f0b94a' : '#9a93ad';
-    g.lineWidth = owner === cur ? 3 : 1.5;
-    g.setLineDash(b.manual ? [5, 3] : []);
-    g.strokeRect(b.x * f + 0.5, b.y * f + 0.5, b.w * f, b.h * f);
+  g.font = '600 11px Inter, sans-serif';
+  const draw = (j) => {
+    const b = imData.blobs[j], o = ownerOf(j), sel = imData.sel === j;
+    const x = b.fx * f, y = b.fy * f, w = b.fw * f, h = b.fh * f;
+    g.strokeStyle = sel ? '#7ed99a' : o >= 0 ? '#f0b94a' : '#d8d2e8';
+    g.lineWidth = sel ? 2.5 : 1.5;
+    g.setLineDash(o >= 0 ? [] : [4, 3]);
+    g.strokeRect(x + 0.5, y + 0.5, w, h);
     g.setLineDash([]);
-    const label = String(j + 1);
-    g.fillStyle = '#14121ccc'; g.fillRect(b.x * f, b.y * f, g.measureText(label).width + 8, 16);
-    g.fillStyle = '#fff'; g.fillText(label, b.x * f + 4, b.y * f + 12);
-  });
-  if (drag) { g.strokeStyle = '#7ed99a'; g.lineWidth = 2; g.setLineDash([4, 3]); g.strokeRect(Math.min(drag.x0, drag.x1), Math.min(drag.y0, drag.y1), Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0)); g.setLineDash([]); }
+    const label = o >= 0 ? baseOf(man.sprites[o].pfad).replace(/\.png$/i, '') : imData.pend != null ? 'antippen: zuordnen' : 'frei';
+    const tw = sel ? g.measureText(label).width + 8 : Math.min(g.measureText(label).width + 8, Math.max(w, 24)), ly = y - 15 < 0 ? y : y - 15;
+    g.save(); g.beginPath(); g.rect(x, ly, tw, 15); g.clip();
+    g.fillStyle = sel ? '#1d3b27ee' : '#14121cdd'; g.fillRect(x, ly, tw, 15);
+    g.fillStyle = '#fff'; g.fillText(label, x + 4, ly + 11); g.restore();
+    if (sel) for (const [hx, hy] of handles(b)) { g.fillStyle = '#7ed99a'; g.fillRect(hx * f - 4, hy * f - 4, 8, 8); }
+  };
+  imData.blobs.forEach((_, j) => { if (j !== imData.sel) draw(j); });
+  if (imData.sel != null) draw(imData.sel);
+  if (ed?.kind === 'new') { g.strokeStyle = '#7ed99a'; g.lineWidth = 2; g.setLineDash([4, 3]); const r = normRect(ed); g.strokeRect(r.x * f, r.y * f, r.w * f, r.h * f); g.setLineDash([]); }
+  drawSide();
+}
+function handles(b) {
+  const { fx: x, fy: y, fw: w, fh: h } = b;
+  return [[x, y, 'nw'], [x + w / 2, y, 'n'], [x + w, y, 'ne'], [x + w, y + h / 2, 'e'], [x + w, y + h, 'se'], [x + w / 2, y + h, 's'], [x, y + h, 'sw'], [x, y + h / 2, 'w']];
+}
+function normRect(d) {
+  return { x: Math.round(Math.min(d.x0, d.x1)), y: Math.round(Math.min(d.y0, d.y1)), w: Math.round(Math.abs(d.x1 - d.x0)), h: Math.round(Math.abs(d.y1 - d.y0)) };
+}
+// Leiste unter dem Bild: fehlende Sprites und der gewählte Rahmen
+function drawSide() {
+  const { man } = imData;
+  const missing = man.sprites.map((sp, k) => k).filter((k) => imData.assign[k] < 0);
+  if (imData.pend != null && imData.assign[imData.pend] >= 0) imData.pend = null;
+  $('imMissing').innerHTML = missing.length
+    ? `<span>Ohne Figur:</span>` + missing.map((k) => `<button type="button" class="chip${imData.pend === k ? ' on' : ''}" data-k="${k}">${esc(baseOf(man.sprites[k].pfad))}</button>`).join('')
+      + (imData.pend != null ? `<span class="hint">Jetzt eine freie Figur antippen oder im Bild einen Rahmen um die Figur ziehen.</span>` : '')
+    : '<span>Alle Sprites haben eine Figur.</span>';
+  $('imMissing').querySelectorAll('.chip').forEach((c) => (c.onclick = () => { imData.pend = imData.pend === +c.dataset.k ? null : +c.dataset.k; imData.sel = null; drawManual(); }));
+  const j = imData.sel;
+  if (j == null) { $('imSel').innerHTML = '<span class="hint">Rahmen antippen, um ihn zu verschieben oder an den grünen Punkten zu vergrößern.</span>'; return; }
+  const o = ownerOf(j);
+  $('imSel').innerHTML = `<label for="imSelK">Figur gehört zu</label><select id="imSelK"><option value="-1">niemandem</option>${man.sprites.map((sp, k) => `<option value="${k}" ${k === o ? 'selected' : ''}>${esc(baseOf(sp.pfad))}</option>`).join('')}</select>`;
+  $('imSelK').onchange = () => {
+    const v = +$('imSelK').value;
+    imData.assign.forEach((b, k) => { if (b === j) imData.assign[k] = -1; });
+    if (v >= 0) imData.assign[v] = j;
+    buildImport();
+  };
+}
+async function refreeze(j, rect) {
+  const { raw } = imData;
+  const r = { x: Math.max(0, rect.x), y: Math.max(0, rect.y) };
+  r.w = Math.min(raw.width, rect.x + rect.w) - r.x; r.h = Math.min(raw.height, rect.y + rect.h) - r.y;
+  if (r.w < 4 || r.h < 4) return false;
+  const b = Blobs.frameBlob(raw, r, imData.bgc, imData.guide);
+  if (!b.n) { status('In diesem Rahmen ist keine Figur (nur Hintergrund).', 'err', 5000); return false; }
+  Object.assign(b, { fx: r.x, fy: r.y, fw: r.w, fh: r.h, manual: true });
+  if (j != null && imData.blobs[j].frameH) b.frameH = imData.blobs[j].frameH;
+  const url = await imgUrl(Blobs.blobImage(raw, b));
+  if (j == null) { imData.blobs.push(b); imData.blobUrls.push(url); return imData.blobs.length - 1; }
+  imData.blobs[j] = b; imData.blobUrls[j] = url; return j;
 }
 {
   const cv = $('imCanvas');
-  const pos = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
-  cv.addEventListener('pointerdown', (e) => { if (!imData?.raw) return; const [x, y] = pos(e); drag = { x0: x, y0: y, x1: x, y1: y }; cv.setPointerCapture(e.pointerId); e.preventDefault(); });
-  cv.addEventListener('pointermove', (e) => { if (!drag) return; [drag.x1, drag.y1] = pos(e); drawManual(); });
-  cv.addEventListener('pointerup', async (e) => {
-    if (!drag) return;
-    const f = imData.cf, raw = imData.raw;
-    const x0 = Math.max(0, Math.floor(Math.min(drag.x0, drag.x1) / f)), y0 = Math.max(0, Math.floor(Math.min(drag.y0, drag.y1) / f));
-    const x1 = Math.min(raw.width, Math.ceil(Math.max(drag.x0, drag.x1) / f)), y1 = Math.min(raw.height, Math.ceil(Math.max(drag.y0, drag.y1) / f));
-    drag = null;
-    if (x1 - x0 < 4 || y1 - y0 < 4) { drawManual(); return; }
-    const b = Blobs.frameBlob(raw, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, imData.bgc, imData.guide);
-    if (!b.n) { status('In diesem Bereich wurde keine Figur gefunden (nur Hintergrund).', 'err', 5000); drawManual(); return; }
-    b.manual = true;
-    const k = +$('imManSel').value;
-    imData.blobs.push(b);
-    imData.blobUrls.push(await imgUrl(Blobs.blobImage(raw, b)));
-    imData.assign[k] = imData.blobs.length - 1;
-    await buildImport();
-    // nächstes Sprite ohne Bereich vorwählen
-    const next = imData.assign.indexOf(-1);
-    if (next >= 0) { $('imManSel').value = String(next); drawManual(); }
+  const pos = (e) => { const r = cv.getBoundingClientRect(), f = imData.cf; return [(e.clientX - r.left) * cv.width / r.width / f, (e.clientY - r.top) * cv.height / r.height / f]; };
+  const hitR = (e) => (e.pointerType === 'touch' ? 16 : 9) / imData.cf * (cv.width / cv.getBoundingClientRect().width);
+  cv.addEventListener('pointerdown', (e) => {
+    if (!imData?.raw || !imData.blobs) return;
+    const [x, y] = pos(e), R = hitR(e);
+    const inside = (b) => x >= b.fx && x <= b.fx + b.fw && y >= b.fy && y <= b.fy + b.fh;
+    let hit = null;
+    if (imData.sel != null) {
+      const b = imData.blobs[imData.sel];
+      const h = handles(b).find(([hx, hy]) => Math.abs(hx - x) <= R && Math.abs(hy - y) <= R);
+      if (h) hit = { kind: 'size', j: imData.sel, h: h[2] };
+      else if (inside(b)) hit = { kind: 'move', j: imData.sel };
+    }
+    if (!hit) {
+      // kleinster Rahmen unter dem Finger
+      const js = imData.blobs.map((b, j) => j).filter((j) => inside(imData.blobs[j])).sort((a, c) => imData.blobs[a].fw * imData.blobs[a].fh - imData.blobs[c].fw * imData.blobs[c].fh);
+      if (js.length) {
+        const j = js[0];
+        if (imData.pend != null && ownerOf(j) < 0) { // fehlendes Sprite einer freien Figur zuordnen
+          imData.assign[imData.pend] = j; imData.pend = null; imData.sel = j; buildImport(); return;
+        }
+        imData.sel = j; hit = { kind: 'move', j };
+      } else if (imData.pend != null) hit = { kind: 'new' };
+      else { imData.sel = null; drawManual(); return; }
+    }
+    const b = hit.j != null ? imData.blobs[hit.j] : null;
+    ed = { ...hit, sx: x, sy: y, x0: x, y0: y, x1: x, y1: y, start: b && { fx: b.fx, fy: b.fy, fw: b.fw, fh: b.fh }, moved: false };
+    cv.setPointerCapture(e.pointerId); e.preventDefault();
+    drawManual();
   });
-  cv.addEventListener('pointercancel', () => { drag = null; drawManual(); });
-  $('imManSel').onchange = () => drawManual();
+  cv.addEventListener('pointermove', (e) => {
+    const [x, y] = imData?.raw ? pos(e) : [0, 0];
+    if (!ed) { // Mauszeiger passend zur Stelle
+      if (imData?.sel != null && e.pointerType === 'mouse') {
+        const R = hitR(e), h = handles(imData.blobs[imData.sel]).find(([hx, hy]) => Math.abs(hx - x) <= R && Math.abs(hy - y) <= R);
+        cv.style.cursor = h ? h[2] + '-resize' : 'default';
+      } else cv.style.cursor = imData?.pend != null ? 'crosshair' : 'default';
+      return;
+    }
+    ed.x1 = x; ed.y1 = y;
+    const dx = x - ed.sx, dy = y - ed.sy;
+    if (Math.abs(dx) + Math.abs(dy) > 1) ed.moved = true;
+    if (ed.kind !== 'new') {
+      const b = imData.blobs[ed.j], s = ed.start;
+      let { fx, fy, fw, fh } = s;
+      if (ed.kind === 'move') { fx += dx; fy += dy; }
+      else {
+        if (ed.h.includes('w')) { fx = Math.min(s.fx + s.fw - 4, s.fx + dx); fw = s.fx + s.fw - fx; }
+        if (ed.h.includes('e')) fw = Math.max(4, s.fw + dx);
+        if (ed.h.includes('n')) { fy = Math.min(s.fy + s.fh - 4, s.fy + dy); fh = s.fy + s.fh - fy; }
+        if (ed.h.includes('s')) fh = Math.max(4, s.fh + dy);
+      }
+      Object.assign(b, { fx: Math.round(fx), fy: Math.round(fy), fw: Math.round(fw), fh: Math.round(fh) });
+    }
+    drawManual();
+  });
+  const end = async (cancel) => {
+    if (!ed) return;
+    const g = ed; ed = null;
+    if (g.kind === 'new') {
+      const r = normRect(g);
+      if (!cancel && r.w >= 4 && r.h >= 4) {
+        const j = await refreeze(null, r);
+        if (j !== false) { imData.assign[imData.pend] = j; imData.pend = null; imData.sel = j; await buildImport(); return; }
+      }
+      drawManual(); return;
+    }
+    const b = imData.blobs[g.j];
+    if (cancel || !g.moved) { Object.assign(b, g.start); drawManual(); return; }
+    const ok = await refreeze(g.j, { x: b.fx, y: b.fy, w: b.fw, h: b.fh });
+    if (ok === false) Object.assign(b, g.start);
+    await buildImport();
+  };
+  cv.addEventListener('pointerup', () => end(false));
+  cv.addEventListener('pointercancel', () => end(true));
 }
 $('imClean').onchange = () => buildImport();
 function unmixText() {

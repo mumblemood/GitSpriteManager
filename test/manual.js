@@ -1,0 +1,25 @@
+const puppeteer=require('puppeteer-core');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{
+ const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox'],headless:'new'});
+ const p=await b.newPage();await p.setViewport({width:1300,height:1000});const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>{if(m.type()==='error')errs.push(m.text())});
+ await p.evaluateOnNewDocument(()=>{window.GSM_API='http://localhost:8765';localStorage.setItem('gsm.cfg',JSON.stringify({owner:'mumblemood',repo:'Crownfall',branch:'main',root:'packs/beispiel_pack',remember:true}));localStorage.setItem('gsm.token','x')});
+ await p.goto('http://localhost:8765/app/index.html');await p.waitForFunction(()=>GSM.S.head,{timeout:30000});
+ await p.click('#btnImport');await p.waitForSelector('#dlgPick[open]');
+ await (await p.$('#filePng')).uploadFile('/tmp/nb/out.jpg');await (await p.$('#fileJson')).uploadFile('/tmp/nb/man.json');await sleep(200);
+ await p.click('#pkGo');await p.waitForSelector('#dlgImport[open]',{timeout:30000});await sleep(1500);
+ console.log('mode',await p.$eval('#imMode',e=>e.value));
+ const before=await p.evaluate(()=>({n:GSM.imData.blobs.length,a:GSM.imData.assign.join(','),b0:GSM.imData.blobs[GSM.imData.assign[0]]}));
+ console.log('before',before.n,before.a,JSON.stringify(before.b0&&{x:before.b0.x,y:before.b0.y,w:before.b0.w,h:before.b0.h}));
+ const opts=await p.$$eval('#imManSel option',o=>o.map(x=>x.value+':'+x.textContent).slice(0,4));console.log('opts',opts);
+ await p.select('#imManSel','0');await sleep(200);
+ const cv=await p.$('#imCanvas');await cv.scrollIntoView();const bb=await cv.boundingBox();
+ const W=await p.evaluate(()=>GSM.imData.raw.width);const s=bb.width/W;console.log('canvas',bb,'scale',s);
+ const b0=before.b0;
+ const x0=bb.x+(b0.x-15)*s,y0=bb.y+(b0.y-15)*s,x1=bb.x+(b0.x+b0.w+15)*s,y1=bb.y+(b0.y+b0.h+15)*s;
+ await p.mouse.move(x0,y0);await p.mouse.down();await p.mouse.move((x0+x1)/2,(y0+y1)/2,{steps:5});await p.mouse.move(x1,y1,{steps:5});await p.mouse.up();await sleep(1500);
+ const after=await p.evaluate(()=>{const d=GSM.imData,k=d.assign[0],b=d.blobs[k];return {n:d.blobs.length,a:d.assign.join(','),b:{x:b.x,y:b.y,w:b.w,h:b.h,manual:b.manual},sel:document.querySelector('#imManSel').value,img:d.rows[0].img&&d.rows[0].img.width+'x'+d.rows[0].img.height,status:(document.querySelector('#status')||{}).innerText}});
+ console.log('after',JSON.stringify(after));
+ await cv.screenshot({path:'/tmp/man_canvas.png'});
+ console.log('errors',errs);await b.close();
+})().catch(e=>{console.error('FAIL',e);process.exit(1)});

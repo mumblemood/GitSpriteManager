@@ -61,6 +61,23 @@ Figuren haben eine feste sichtbare Höhe je Rasse und Alter (Tabelle unter „Gr
 
 „Für KI-Bearbeitung vorbereiten“ im Export bringt jede Figur auf ihre Zielhöhe, legt einen Rahmen in Cyan um die Zielfläche und füllt den Hintergrund mit einer wählbaren Farbe. Der Import findet die Rahmen auch in skalierten JPGs wieder, entfernt Hintergrund (nur von außen, per Flutfüllung), Rahmen und Bodenschatten und rechnet jede Figur auf ihre Zielhöhe herunter. Ohne Rahmen erkennt der Import die Figuren frei.
 
+## Bereiche von Hand setzen
+
+Im Import-Modus „Frei“ und „Zielrahmen“ zeigt der Dialog das ganze Bild mit allen erkannten Bereichen. Sprite in der Auswahl „Bereich von Hand setzen für“ wählen und im Bild ein Rechteck um die Figur ziehen (Maus oder Finger). Der Hintergrund wird dann nur innerhalb dieses Rechtecks entfernt, und die Figur wird dem Sprite zugeordnet. Grün: gewähltes Sprite, Gold: zugeordnet, Grau: frei, gestrichelt: von Hand gesetzt.
+
+## Python-Skript: KI-JPG zu sauberem PNG
+
+`tools/jpg_zu_png.py` macht dasselbe wie der Import „Frei“, aber auf dem eigenen Rechner: Hintergrund und Schatten entfernen, Figuren finden und zuordnen, auf die Zielhöhe (Rasse × Alter) verkleinern, Palette und Alpha bereinigen. Heraus kommen ein PNG-Sheet mit neuem Manifest, das die App im Modus „Raster“ verlustfrei einliest, und die einzelnen Sprites.
+
+```
+pip install pillow numpy
+python tools/jpg_zu_png.py gemini.jpg sheet.json --original sheet.png
+python tools/jpg_zu_png.py gemini.jpg sheet.json --vorschau          # nur Bereiche anzeigen
+python tools/jpg_zu_png.py gemini.jpg sheet.json --bereich haendlerin.png=410,120,90,160
+```
+
+Ausgabe neben dem Bild: `<name>_bereiche.png` (Kontrolle), `<name>_sauber.png` + `<name>_sauber.json` (in die App laden), `einzeln/`. Optionen: `--farben original` (Palette des alten Sprites), `--umriss` (1-px-Umriss), `--ausgabe ORDNER`.
+
 ## Gemini-Gem
 
 [docs/gemini-gem-prompt.md](docs/gemini-gem-prompt.md) enthält die Anweisungen für einen Gemini-Gem, der Sheets und Manifeste im Stil von Crownfall bearbeitet und beschreibt.

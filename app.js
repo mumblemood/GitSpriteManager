@@ -3,7 +3,7 @@
 {
 'use strict';
 
-const VERSION = '2026-12-12e';
+const VERSION = '2026-12-13a';
 const META = 'sprites.meta.json';
 const META_FORMAT = 'gitspritemanager-meta/1';
 const SHEET_FORMAT = 'gitspritesheet/1';
@@ -761,6 +761,7 @@ async function buildImport() {
       imData.assign = Blobs.assignByLook(man.sprites, origs, fb.blobs, raw);
     }
     imData.blobUrls = await Promise.all(imData.blobs.map((b) => imgUrl(Blobs.blobImage(raw, b))));
+    imData.bgc = bgc || Blobs.borderBg(raw); imData.guide = guide;
   }
   if (free) {
     const used = new Set(imData.assign.filter((i) => i >= 0));
@@ -869,12 +870,75 @@ async function buildImport() {
     buildImport();
   }));
   // Erkannte Figuren als Übersicht
+  if (free) drawManual();
   $('imBlobs').innerHTML = free ? imData.blobs.map((b, j) => {
     const owner = imData.assign.indexOf(j);
     return `<figure><div class="pv check"><img src="${imData.blobUrls[j]}" alt=""></div><figcaption>Figur ${j + 1}<br>${owner >= 0 ? esc(baseOf(man.sprites[owner].pfad)) : '<span class="w">frei</span>'}</figcaption></figure>`;
   }).join('') : '';
 }
 $('imGrow').onchange = () => buildImport();
+
+// ---------- Bereiche von Hand setzen ----------
+let drag = null;
+function drawManual() {
+  const { raw, man } = imData;
+  const sel = $('imManSel'), prev = sel.value;
+  sel.innerHTML = man.sprites.map((sp, k) => `<option value="${k}">${esc(baseOf(sp.pfad))}${imData.assign[k] < 0 ? ' (ohne Bereich)' : ''}</option>`).join('');
+  sel.value = prev !== '' && +prev < man.sprites.length ? prev : String(Math.max(0, imData.assign.indexOf(-1)));
+  const cv = $('imCanvas'), box = cv.parentElement;
+  const f = Math.min(1, (box.clientWidth || 700) / raw.width, 520 / raw.height);
+  imData.cf = f;
+  cv.width = Math.round(raw.width * f); cv.height = Math.round(raw.height * f);
+  if (!imData.rawCanvas) {
+    const c = document.createElement('canvas'); c.width = raw.width; c.height = raw.height;
+    c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(raw.data.buffer.slice(raw.data.byteOffset, raw.data.byteOffset + raw.data.byteLength)), raw.width, raw.height), 0, 0);
+    imData.rawCanvas = c;
+  }
+  const g = cv.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.drawImage(imData.rawCanvas, 0, 0, cv.width, cv.height);
+  g.font = '600 12px Inter, sans-serif';
+  const cur = +sel.value;
+  imData.blobs.forEach((b, j) => {
+    const owner = imData.assign.indexOf(j);
+    g.strokeStyle = owner === cur ? '#7ed99a' : owner >= 0 ? '#f0b94a' : '#9a93ad';
+    g.lineWidth = owner === cur ? 3 : 1.5;
+    g.setLineDash(b.manual ? [5, 3] : []);
+    g.strokeRect(b.x * f + 0.5, b.y * f + 0.5, b.w * f, b.h * f);
+    g.setLineDash([]);
+    const label = String(j + 1);
+    g.fillStyle = '#14121ccc'; g.fillRect(b.x * f, b.y * f, g.measureText(label).width + 8, 16);
+    g.fillStyle = '#fff'; g.fillText(label, b.x * f + 4, b.y * f + 12);
+  });
+  if (drag) { g.strokeStyle = '#7ed99a'; g.lineWidth = 2; g.setLineDash([4, 3]); g.strokeRect(Math.min(drag.x0, drag.x1), Math.min(drag.y0, drag.y1), Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0)); g.setLineDash([]); }
+}
+{
+  const cv = $('imCanvas');
+  const pos = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+  cv.addEventListener('pointerdown', (e) => { if (!imData?.raw) return; const [x, y] = pos(e); drag = { x0: x, y0: y, x1: x, y1: y }; cv.setPointerCapture(e.pointerId); e.preventDefault(); });
+  cv.addEventListener('pointermove', (e) => { if (!drag) return; [drag.x1, drag.y1] = pos(e); drawManual(); });
+  cv.addEventListener('pointerup', async (e) => {
+    if (!drag) return;
+    const f = imData.cf, raw = imData.raw;
+    const x0 = Math.max(0, Math.floor(Math.min(drag.x0, drag.x1) / f)), y0 = Math.max(0, Math.floor(Math.min(drag.y0, drag.y1) / f));
+    const x1 = Math.min(raw.width, Math.ceil(Math.max(drag.x0, drag.x1) / f)), y1 = Math.min(raw.height, Math.ceil(Math.max(drag.y0, drag.y1) / f));
+    drag = null;
+    if (x1 - x0 < 4 || y1 - y0 < 4) { drawManual(); return; }
+    const b = Blobs.frameBlob(raw, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, imData.bgc, imData.guide);
+    if (!b.n) { status('In diesem Bereich wurde keine Figur gefunden (nur Hintergrund).', 'err', 5000); drawManual(); return; }
+    b.manual = true;
+    const k = +$('imManSel').value;
+    imData.blobs.push(b);
+    imData.blobUrls.push(await imgUrl(Blobs.blobImage(raw, b)));
+    imData.assign[k] = imData.blobs.length - 1;
+    await buildImport();
+    // nächstes Sprite ohne Bereich vorwählen
+    const next = imData.assign.indexOf(-1);
+    if (next >= 0) { $('imManSel').value = String(next); drawManual(); }
+  });
+  cv.addEventListener('pointercancel', () => { drag = null; drawManual(); });
+  $('imManSel').onchange = () => drawManual();
+}
 $('imClean').onchange = () => buildImport();
 ['imMode', 'imSize', 'imPal', 'imOutline'].forEach((id) => ($(id).onchange = () => buildImport()));
 

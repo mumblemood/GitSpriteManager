@@ -24,6 +24,7 @@ button:hover{border-color:var(--gold)}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 button.primary{background:var(--gold);color:#1d1408;border-color:var(--gold);font-weight:600}
 button.primary:hover{background:var(--gold2)}
+a.button{display:inline-flex;align-items:center;border-radius:8px;padding:8px 14px;min-height:38px;text-decoration:none;background:var(--gold);color:#1d1408;font-weight:600}
 button:disabled{opacity:.45;cursor:default}
 button.ghost{background:none;border-color:transparent}
 input[type=text],input[type=password],input[type=number],input[type=search],select,textarea{background:#110f18;border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;font-size:15px}
@@ -105,8 +106,16 @@ dialog.full .rev{max-height:none;overflow:visible}
 .sbar .thumb:active{background:var(--gold);cursor:grabbing}
 .stage{position:relative;width:fit-content;max-width:100%;border-radius:10px;background:#14121c}
 .stage canvas{display:block;touch-action:none;max-width:100%;border-radius:10px 10px 0 0}
-.stage.full{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;max-width:none;border-radius:0;z-index:20}
-.stage.full canvas{width:100%;height:100%}
+.stage.full{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;max-width:none;border-radius:0;z-index:20;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr) auto auto}
+.stage.full canvas{grid-row:2;grid-column:1/3;width:100%;height:100%;border-radius:0}
+.stage.full .ztools{position:static;grid-row:2;grid-column:1/3;justify-self:end;align-self:start;margin:8px;z-index:2}
+.stage.full .fitpanel{display:contents}
+.stage.full .fitpanel[hidden]{display:none}
+.stage.full .fph{grid-row:1;grid-column:2;align-self:start;padding:8px 10px;background:#14121c;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.stage.full #fpPrev{grid-row:1;grid-column:1;margin:0;border-radius:0;max-height:24vh}
+.stage.full #fpPrev img{max-height:calc(24vh - 16px)}
+.stage.full .missing{position:static;grid-row:3;grid-column:1/3;max-width:none;border-radius:0}
+.stage.full #fpBody{grid-row:4;grid-column:1/3;height:33vh;overflow-y:auto;padding:8px 12px;background:#14121c;border-top:1px solid #7ed99a}
 .ztools{position:absolute;right:8px;top:8px;display:flex;gap:4px;align-items:center;background:#14121ccc;border-radius:10px;padding:4px}
 .ztools button,.fbtns button{width:38px;height:38px;padding:0;display:flex;align-items:center;justify-content:center;font-size:20px;border-radius:8px}
 .ztools span{font-size:12px;color:var(--mute);min-width:44px;text-align:center}
@@ -127,8 +136,6 @@ dialog.full .rev{max-height:none;overflow:visible}
 .srow.grey{opacity:.45}.srow.grey .slabel{text-decoration:none;cursor:default}
 .fprow{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:13px}.fprow label{margin:0;white-space:nowrap}.fprow select{flex:1;margin:0}.fprow input{width:80px;margin:0}
 .stage .missing{padding:6px 10px;margin:0;background:#1a1726}
-.stage.full .missing{position:absolute;left:8px;top:8px;max-width:calc(100% - 260px);border-radius:10px;background:#14121ce0}
-.stage.full .fitpanel{max-height:calc(100% - 70px);overflow-y:auto}
 .menuwrap{position:relative}
 .burger{width:42px;height:38px;padding:0;display:flex;align-items:center;justify-content:center}
 .menu{position:absolute;right:0;top:calc(100% + 6px);min-width:240px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px;z-index:50;box-shadow:0 12px 30px #0008;display:flex;flex-direction:column;gap:2px}
@@ -138,7 +145,9 @@ dialog.full .rev{max-height:none;overflow:visible}
 .filters{display:flex;gap:6px;margin-top:8px}.filters select{flex:1;min-width:0;margin:0;padding:6px 8px;font-size:13px}
 .fpprev img{outline:1px dashed #7ed99a;outline-offset:0}
 .stage:not(.full) #fpPrev{position:sticky;top:var(--fh,68px);z-index:2;box-shadow:0 6px 12px #0006}
-.stage.full #fpPrev{position:sticky;top:-8px;z-index:2;box-shadow:0 6px 12px #0006}
+.asbar{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin:8px 0 12px}.asbar>*{margin:0}
+.asgrid{overflow:visible;height:auto;padding:0}
+.asgrid .card.cur{outline:2px solid #7ed99a}
 dialog::backdrop{background:#07060bcc}
 dialog form,dialog .in{padding:20px 22px}
 dialog h2{font-size:24px;color:var(--gold);margin-bottom:8px}
@@ -303,6 +312,7 @@ dialog .note{font-size:13px;color:var(--mute)}
       <div class="edbar missing" id="imMissing"></div>
       <div class="fitpanel" id="imFitPanel" hidden>
         <div class="fph"><b id="fpTitle"></b><button type="button" id="fpClose" aria-label="Auswahl aufheben" title="Auswahl aufheben">✕</button></div>
+        <div class="fpprev check" id="fpPrev"></div>
         <div id="fpBody"></div>
       </div>
     </div>
@@ -314,6 +324,16 @@ dialog .note{font-size:13px;color:var(--mute)}
 <div class="sbar" id="imBar"><div class="thumb"></div></div>
 </dialog>
 
+<!-- Zuordnen zu … -->
+<dialog id="dlgAssign" class="full">
+<div class="fhead"><h2>Zuordnen zu …</h2><button class="x" id="asClose" aria-label="Schließen" title="Schließen">✕</button></div>
+<div class="in">
+  <p class="note" id="asInfo"></p>
+  <div class="asbar"><input type="search" id="asSearch" placeholder="Name, Beschreibung, Person oder Titel suchen"><select id="asDir" aria-label="Ordner"></select><select id="asGebiet" aria-label="Gebiet"></select><select id="asRolle" aria-label="Rolle"></select></div>
+  <div class="grid asgrid" id="asGrid"></div>
+</div>
+</dialog>
+
 <!-- Backup -->
 <dialog id="dlgBackup"><div class="in">
   <h2>Backup als ZIP</h2>
@@ -322,7 +342,7 @@ dialog .note{font-size:13px;color:var(--mute)}
   <label class="row"><input type="radio" name="bkScope" value="view"> <span id="bkViewTxt">Aktuelle Ansicht (Filter/Suche)</span></label>
   <label class="row"><input type="radio" name="bkScope" value="all"> <span id="bkAllTxt">Alle Sprites</span></label>
   <p class="note" id="bkNote"></p>
-  <div class="acts"><button id="bkCancel">Abbrechen</button><button class="primary" id="bkGo">ZIP erstellen</button></div>
+  <div class="acts"><button id="bkCancel">Abbrechen</button><button class="primary" id="bkGo">ZIP erstellen</button><a class="button primary" id="bkSave" hidden download>ZIP speichern</a></div>
 </div></dialog>
 
 <!-- Änderungen / Commit -->

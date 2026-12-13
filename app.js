@@ -3,7 +3,7 @@
 {
 'use strict';
 
-const VERSION = '2026-12-13h';
+const VERSION = '2026-12-13i';
 const META = 'sprites.meta.json';
 const META_FORMAT = 'gitspritemanager-meta/1';
 const SHEET_FORMAT = 'gitspritesheet/1';
@@ -1087,11 +1087,15 @@ function drawManual() {
   ensureFrames();
   if (imData.sel != null && imData.sel >= imData.blobs.length) imData.sel = null;
   const cv = $('imCanvas'), stage = $('imStage');
+  // Figurbereich zuerst: im Vollbild bestimmt er, wie viel Platz das Bild bekommt
+  const fpOn = imData.sel != null && !ed?.pinch;
+  $('imFitPanel').hidden = !fpOn;
+  if (fpOn) buildPanel(imData.sel);
   if (!imData.view) imData.view = contentView();
   const V = imData.view;
   // Größe der Zeichenfläche: Inhalt in voller Breite, im Vollbild der ganze Bildschirm
   let W, H;
-  if (isFull()) { W = stage.clientWidth || innerWidth; H = stage.clientHeight || innerHeight; }
+  if (isFull()) { W = cv.clientWidth || innerWidth; H = cv.clientHeight || innerHeight; }
   else {
     const bw = stage.parentElement.clientWidth || 700;
     const s0 = Math.min(4, bw / V.w, Math.max(320, innerHeight * 0.8) / V.h);
@@ -1144,20 +1148,9 @@ function drawManual() {
   const fb = $('imFrameBtns');
   if (imData.sel != null && !ed) {
     const b = imData.blobs[imData.sel], k = cv.getBoundingClientRect().width / cv.width || 1;
-    const left = Math.min(cv.width - 40, Math.max(0, (b.fx + b.fw - cam.x) * f + 6)) * k, top = Math.min(cv.height - 80, Math.max(0, (b.fy - cam.y) * f)) * k;
+    const left = cv.offsetLeft + Math.min(cv.width - 40, Math.max(0, (b.fx + b.fw - cam.x) * f + 6)) * k, top = cv.offsetTop + Math.min(cv.height - 80, Math.max(0, (b.fy - cam.y) * f)) * k;
     fb.style.left = left + 'px'; fb.style.top = top + 'px'; fb.hidden = false;
   } else fb.hidden = true;
-  const fpOn = imData.sel != null && !ed?.pinch;
-  $('imFitPanel').hidden = !fpOn;
-  if (fpOn) buildPanel(imData.sel);
-  if (fpOn) { // Panel auf die Seite, wo der Rahmen nicht ist
-    const b = imData.blobs[imData.sel], left = (b.fx + b.fw / 2 - cam.x) * f < cv.width / 2;
-    $('imFitPanel').style.left = left ? 'auto' : '8px'; $('imFitPanel').style.right = left ? '8px' : 'auto';
-  }
-  if (fpOn) { // Live-Vorschau des fertigen Sprites
-    const a = imData.afterUrl?.get(ownerOf(imData.sel));
-    $('fpPrev').innerHTML = a?.url ? `<img class="px" src="${a.url}" alt="Vorschau" style="height:${Math.min(160, a.img.height * 3)}px"><span>${a.img.width} × ${a.img.height} px</span>` : '<span class="hint">Freie Figur: erst einem Sprite zuordnen</span>';
-  }
   $('imZoomTxt').textContent = Math.round(cam.s / cam.s0 * 100) + ' %';
   drawSide();
 }
@@ -1188,13 +1181,13 @@ function buildPanel(j) {
   if (imData.panelKey !== key) {
     imData.panelKey = key;
     const th = o >= 0 ? targetH(man.sprites[o], o) : null;
-    body.innerHTML = `<div class="fpprev check" id="fpPrev"></div>
-      <div class="fprow"><label for="imSelK">Figur gehört zu</label><select id="imSelK"><option value="-1">niemandem</option>${man.sprites.map((sp, k) => `<option value="${k}" ${k === o ? 'selected' : ''}>${esc(baseOf(sp.pfad))}</option>`).join('')}</select></div>
+    body.innerHTML = `<div class="fprow"><label for="imSelK">Figur gehört zu</label><select id="imSelK"><option value="-1">niemandem</option>${man.sprites.map((sp, k) => `<option value="${k}" ${k === o ? 'selected' : ''}>${esc(baseOf(sp.pfad))}</option>`).join('')}</select><button type="button" id="imAssignTo">Zuordnen zu …</button></div>
       ${o >= 0 ? `<div class="fprow"><label for="imSelH">Höhe</label><input type="number" id="imSelH" min="4" max="512" value="${th || ''}" placeholder="alt"><span class="hint">px</span></div>` : ''}
       <p class="hint">Eigene Werte nur für diese Figur. Grau = allgemeiner Wert, Bezeichnung antippen = zurück zum allgemeinen Wert.</p>`;
     body.appendChild(sliderGroups(j));
     $('fpTitle').textContent = o >= 0 ? baseOf(man.sprites[o].pfad) : 'Freie Figur';
     if ($('imSelH')) $('imSelH').onchange = () => { (imData.hOver ||= {})[o] = Math.max(4, Math.round(+$('imSelH').value)) || null; buildImport(); };
+    $('imAssignTo').onclick = () => openAssign(j);
     $('imSelK').onchange = () => {
       const v = +$('imSelK').value;
       imData.assign.forEach((b, k) => { if (b === j) imData.assign[k] = -1; });
@@ -1596,6 +1589,66 @@ $('status').onclick = () => ($('status').style.display = 'none');
 // ---------- Start ----------
 loadCfg();
 document.title = 'Sprite-Manager';
+
+// ---------- Zuordnen zu … (alle Sprites der Datenbank) ----------
+let asFor = null, asIo = null;
+function openAssign(j) {
+  asFor = j;
+  const o = ownerOf(j);
+  $('asInfo').textContent = 'Figur ' + (j + 1) + (o >= 0 ? ' ist zurzeit ' + baseOf(imData.man.sprites[o].pfad) + ' zugeordnet.' : ' ist noch keinem Sprite zugeordnet.') + ' Tippe auf das Sprite, das sie ersetzen soll.';
+  const pre = S.cfg.root ? S.cfg.root.replace(/\/+$/, '') + '/' : '';
+  const curDir = o >= 0 ? dirOf(imData.man.sprites[o].pfad) : S.cur;
+  $('asDir').innerHTML = '<option value="">Alle Ordner</option>' + S.dirs.map((d) => `<option value="${esc(d.dir)}" ${d.dir === curDir ? 'selected' : ''}>${esc(d.dir.startsWith(pre) ? d.dir.slice(pre.length) || '/' : d.dir)} (${d.count})</option>`).join('');
+  $('asGebiet').innerHTML = $('fGebiet').innerHTML; $('asRolle').innerHTML = $('fRolle').innerHTML; $('asRolle').disabled = $('fRolle').disabled;
+  $('asGebiet').value = ''; $('asRolle').value = ''; $('asSearch').value = '';
+  renderAssign();
+  $('dlgAssign').showModal();
+  $('dlgAssign').scrollTop = 0;
+}
+function renderAssign() {
+  const q = $('asSearch').value.trim().toLowerCase(), dir = $('asDir').value, ga = $('asGebiet').value, ro = $('asRolle').value;
+  let list = [...S.sprites.values()].filter((s) => !s.isNew);
+  if (dir && !q) list = list.filter((s) => s.dir === dir || s.dir.startsWith(dir + '/'));
+  if (ga) list = list.filter((s) => areasOf(s).has(ga));
+  if (ro) list = list.filter((s) => rolesOf(s).has(ro));
+  if (q) list = list.filter((s) => { const d = desc(s.path), w = S.world?.byPath.get(s.path); return (s.path + ' ' + d.beschreibung + ' ' + d.tags.join(' ') + (w ? ' ' + [...w.titel, ...w.namen].join(' ') : '')).toLowerCase().includes(q); });
+  list.sort((a, b) => a.path.localeCompare(b.path, 'de', { numeric: true }));
+  const o = ownerOf(asFor), cur = o >= 0 ? imData.man.sprites[o].pfad : null;
+  const shown = list.slice(0, 400);
+  if (asIo) asIo.disconnect();
+  asIo = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { asIo.unobserve(e.target); loadThumb(e.target); } }, { root: $('dlgAssign'), rootMargin: '300px' });
+  $('asGrid').innerHTML = shown.map((s) => { const d = desc(s.path); return `<div class="card${s.path === cur ? ' cur' : ''}" data-path="${esc(s.path)}" tabindex="0"><div class="th check"><img class="px" alt=""></div><div class="nm" title="${esc(s.path)}">${esc(s.name)}</div><div class="ds ${d.beschreibung ? '' : 'none'}">${esc(d.beschreibung || dirOf(s.path))}</div></div>`; }).join('')
+    + (list.length > shown.length ? `<div class="empty" style="grid-column:1/-1">${list.length - shown.length} weitere – bitte Suche oder Filter nutzen.</div>` : '')
+    + (list.length ? '' : '<div class="empty" style="grid-column:1/-1">Keine Sprites gefunden.</div>');
+  $('asGrid').querySelectorAll('.card').forEach((c) => asIo.observe(c));
+}
+async function assignBlobTo(j, path) {
+  const { man } = imData;
+  let k = man.sprites.findIndex((sp) => sp.pfad === path);
+  if (k < 0) { // Sprite war nicht im Sheet: als weiteren Eintrag aufnehmen
+    const s = S.sprites.get(path), pend = S.pendImg.get(path);
+    const im = pend ? pend.img : await PNG.decode(await blob(s.sha));
+    const d = desc(path);
+    man.sprites.push({ pfad: path, x: 0, y: 0, breite: im.width, hoehe: im.height, blob: s.sha, beschreibung: d.beschreibung, tags: d.tags, rasse: d.rasse || undefined, alter: d.alter || undefined, nachtraeglich: true });
+    imData.assign.push(-1);
+    k = man.sprites.length - 1;
+  }
+  imData.assign.forEach((b, i) => { if (b === j) imData.assign[i] = -1; });
+  imData.assign[k] = j;
+  imData.panelKey = null;
+  await buildImport();
+}
+$('asGrid').onclick = async (e) => {
+  const c = e.target.closest('.card'); if (!c) return;
+  $('dlgAssign').close();
+  try { await assignBlobTo(asFor, c.dataset.path); } catch (err) { status('Zuordnen fehlgeschlagen: ' + err.message, 'err', 6000); }
+};
+$('asGrid').onkeydown = (e) => { if (e.key === 'Enter' && e.target.closest('.card')) e.target.click(); };
+let asT;
+$('asSearch').oninput = () => { clearTimeout(asT); asT = setTimeout(renderAssign, 200); };
+$('asDir').onchange = $('asGebiet').onchange = $('asRolle').onchange = renderAssign;
+$('asClose').onclick = () => $('dlgAssign').close();
+
 // ---------- Optionen-Menü ----------
 {
   const menu = $('menu'), btn = $('btnMenu');
@@ -1618,13 +1671,17 @@ $('btnBackup').onclick = () => {
   $('bkViewTxt').textContent = `Aktuelle Ansicht mit Filter und Suche (${n('view')} Sprites)`;
   $('bkAllTxt').textContent = `Alle Sprites (${n('all')})`;
   $('bkNote').textContent = 'Bilder, die noch nicht im Browser liegen, werden von GitHub geladen. Bei sehr vielen Sprites dauert das ein paar Minuten.';
+  if ($('bkSave').href) URL.revokeObjectURL($('bkSave').href);
+  $('bkSave').hidden = true; $('bkSave').removeAttribute('href'); $('bkGo').hidden = false; $('bkGo').disabled = false;
+  document.querySelectorAll('input[name=bkScope]').forEach((r) => (r.disabled = false));
   $('dlgBackup').showModal();
 };
 $('bkCancel').onclick = () => $('dlgBackup').close();
 $('bkGo').onclick = async () => {
   const scope = document.querySelector('input[name=bkScope]:checked').value;
   const list = backupScope(scope);
-  $('dlgBackup').close();
+  $('bkGo').disabled = true;
+  document.querySelectorAll('input[name=bkScope]').forEach((r) => (r.disabled = true));
   try {
     const files = [], dirs = new Set();
     let done = 0;
@@ -1633,7 +1690,7 @@ $('bkGo').onclick = async () => {
       const data = pend ? await PNG.encode(pend.img) : await blob(s.sha);
       files.push({ name: s.path, data: new Uint8Array(data) });
       dirs.add(s.dir);
-      if (++done % 25 === 0) status(`Backup: ${done} von ${list.length} Sprites …`, '', 0);
+      if (++done % 25 === 0 || done === list.length) $('bkNote').textContent = `Lade ${done} von ${list.length} Sprites …`;
     }));
     for (const dir of dirs) {
       const sprites = {};
@@ -1643,9 +1700,13 @@ $('bkGo').onclick = async () => {
     files.sort((a, b) => a.name.localeCompare(b.name));
     files.unshift({ name: 'gitspritemanager-backup.json', data: JSON.stringify({ format: 'gitspritemanager-backup/1', erstellt: new Date().toISOString(), repo: S.cfg.owner + '/' + S.cfg.repo, branch: S.cfg.branch, commit: S.head, sprites: list.length, umfang: scope }, null, 2) });
     const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
-    download(`sprites_backup_${S.cfg.repo}_${stamp}.zip`, Zip.write(files));
-    status(`Backup mit ${list.length} Sprites erstellt.`, 'ok', 5000);
-  } catch (e) { status('Backup fehlgeschlagen: ' + e.message, 'err', 10000); }
+    // Nach langem Laden lassen Browser einen automatischen Download oft nicht mehr zu: Speichern per Tippen
+    const zip = Zip.write(files), a = $('bkSave');
+    a.href = URL.createObjectURL(zip); a.download = `sprites_backup_${S.cfg.repo}_${stamp}.zip`;
+    a.textContent = `ZIP speichern (${(zip.size / 1048576).toFixed(1)} MB)`;
+    a.hidden = false; $('bkGo').hidden = true;
+    $('bkNote').textContent = `Fertig: ${list.length} Sprites. Zum Speichern auf „ZIP speichern“ tippen.`;
+  } catch (e) { $('bkNote').textContent = 'Backup fehlgeschlagen: ' + e.message; $('bkGo').disabled = false; }
 };
 // Git-Blob-SHA (wie GitHub sie berechnet), um unveränderte Dateien ohne Download zu erkennen
 async function gitSha(bytes) {

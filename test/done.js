@@ -1,0 +1,28 @@
+const puppeteer=require('puppeteer-core');const sleep=ms=>new Promise(r=>setTimeout(r,ms));const {execSync}=require('child_process');
+(async()=>{
+ const vw=+(process.argv[2]||1300),vh=+(process.argv[3]||900);
+ const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox'],headless:'new'});
+ const p=await b.newPage();await p.setViewport({width:vw,height:vh});const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('dialog',d=>d.accept());
+ await p.evaluateOnNewDocument(()=>{window.GSM_API='http://localhost:8765';localStorage.setItem('gsm.cfg',JSON.stringify({owner:'mumblemood',repo:'Crownfall',branch:'main',root:'packs/beispiel_pack',remember:true}));localStorage.setItem('gsm.token','x')});
+ await p.goto('http://localhost:8765/app/index.html');await p.waitForFunction(()=>GSM.S.head,{timeout:30000});
+ await p.evaluate(()=>{const b=[...document.querySelectorAll('#folders button')].find(b=>b.dataset.dir.endsWith('/figuren'));b.click()});await sleep(800);
+ const cards=await p.$$('#grid .card');console.log('cards',cards.length);
+ for(const i of [0,1,2]) await (await cards[i].$('.donebtn')).click();
+ await sleep(300);
+ console.log('done cards',await p.$$eval('#grid .card.done',e=>e.map(x=>x.dataset.path.split('/').pop())), 'pend',await p.$eval('#pendCount',e=>e.textContent));
+ console.log('folder',await p.$eval('#folders button.on',e=>e.innerText.replace(/\n/g,' ')));
+ await p.select('#fStatus','fertig');await sleep(400);console.log('filter fertig',await p.$$eval('#grid .card',e=>e.length));
+ await p.select('#fStatus','offen');await sleep(400);console.log('filter offen',await p.$$eval('#grid .card',e=>e.length));
+ await p.select('#fStatus','');await sleep(400);
+ await (await p.$$('#grid .card'))[3].click();await sleep(500);await p.click('#dDone');await sleep(300);
+ console.log('detail toggled, done cards',await p.$$eval('#grid .card.done',e=>e.length));
+ await p.screenshot({path:`/tmp/done_${vw}.png`});
+ await p.click('#btnChanges');await sleep(500);await p.click('#cmGo');await sleep(4000);
+ console.log('status',await p.$eval('#status',e=>e.textContent));
+ console.log(execSync("git --git-dir=/tmp/mock.git show main:packs/beispiel_pack/figuren/sprites.meta.json | grep -B3 ueberarbeitet | head -20").toString());
+ await p.reload();await p.waitForFunction(()=>GSM.S.head,{timeout:30000});await sleep(500);
+ console.log('after reload fStatus',await p.$eval('#fStatus',e=>e.value));
+ await p.evaluate(()=>{const b=[...document.querySelectorAll('#folders button')].find(b=>b.dataset.dir.endsWith('/figuren'));b.click()});await sleep(800);
+ console.log('done after reload',await p.$$eval('#grid .card.done',e=>e.length));
+ console.log('errors',errs);await b.close();
+})().catch(e=>{console.error('FAIL',e);process.exit(1)});

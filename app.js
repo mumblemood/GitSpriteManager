@@ -3,7 +3,7 @@
 {
 'use strict';
 
-const VERSION = '2026-12-13j';
+const VERSION = '2026-12-13k';
 const META = 'sprites.meta.json';
 const META_FORMAT = 'gitspritemanager-meta/1';
 const SHEET_FORMAT = 'gitspritesheet/1';
@@ -231,8 +231,9 @@ function renderFilters() {
 function buildDirs() {
   const m = new Map();
   for (const s of S.sprites.values()) {
-    const d = m.get(s.dir) || { dir: s.dir, count: 0, missing: 0 };
+    const d = m.get(s.dir) || { dir: s.dir, count: 0, missing: 0, done: 0 };
     d.count++;
+    if (desc(s.path).ueberarbeitet) d.done++;
     if (!desc(s.path).beschreibung) d.missing++;
     m.set(s.dir, d);
   }
@@ -282,7 +283,7 @@ function figInfo(path) {
 }
 
 // Beschreibung eines Sprites (mit ungespeicherten Änderungen)
-const normDesc = (e) => ({ beschreibung: e?.beschreibung || '', tags: e?.tags || [], rasse: e?.rasse || '', alter: e?.alter || '' });
+const normDesc = (e) => ({ beschreibung: e?.beschreibung || '', tags: e?.tags || [], rasse: e?.rasse || '', alter: e?.alter || '', ueberarbeitet: !!e?.ueberarbeitet });
 function desc(path) {
   if (S.pendMeta.has(path)) return S.pendMeta.get(path);
   return normDesc(S.metas.get(dirOf(path))?.data[baseOf(path)]);
@@ -290,10 +291,10 @@ function desc(path) {
 function savedDesc(path) {
   return normDesc(S.metas.get(dirOf(path))?.data[baseOf(path)]);
 }
-const sameDesc = (a, b) => a.beschreibung === b.beschreibung && JSON.stringify(a.tags) === JSON.stringify(b.tags) && (a.rasse || '') === (b.rasse || '') && (a.alter || '') === (b.alter || '');
+const sameDesc = (a, b) => a.beschreibung === b.beschreibung && JSON.stringify(a.tags) === JSON.stringify(b.tags) && (a.rasse || '') === (b.rasse || '') && (a.alter || '') === (b.alter || '') && !!a.ueberarbeitet === !!b.ueberarbeitet;
 function setDesc(path, d) {
   const old = desc(path);
-  d = { beschreibung: (d.beschreibung ?? old.beschreibung).trim(), tags: (d.tags ?? old.tags).map((t) => String(t).trim()).filter(Boolean), rasse: d.rasse ?? old.rasse, alter: d.alter ?? old.alter };
+  d = { beschreibung: (d.beschreibung ?? old.beschreibung).trim(), tags: (d.tags ?? old.tags).map((t) => String(t).trim()).filter(Boolean), rasse: d.rasse ?? old.rasse, alter: d.alter ?? old.alter, ueberarbeitet: !!(d.ueberarbeitet ?? old.ueberarbeitet) };
   if (sameDesc(d, savedDesc(path))) S.pendMeta.delete(path); else S.pendMeta.set(path, d);
 }
 
@@ -309,6 +310,8 @@ function visible() {
   if (q) list = list.filter((s) => { const d = desc(s.path), w = S.world?.byPath.get(s.path); return (s.path + ' ' + d.beschreibung + ' ' + d.tags.join(' ') + (w ? ' ' + [...w.titel, ...w.namen].join(' ') : '')).toLowerCase().includes(q); });
   if (sel) list = list.filter((s) => S.picked.has(s.path));
   if (miss) list = list.filter((s) => !desc(s.path).beschreibung);
+  const st = $('fStatus').value;
+  if (st) list = list.filter((s) => !!desc(s.path).ueberarbeitet === (st === 'fertig'));
   return list.sort((a, b) => a.path.localeCompare(b.path, 'de', { numeric: true }));
 }
 
@@ -322,7 +325,7 @@ function renderFolders() {
     const rel = d.dir.startsWith(pre) ? d.dir.slice(pre.length) : d.dir;
     const depth = rel ? rel.split('/').length - 1 : 0;
     const label = rel ? rel.split('/').pop() : (d.dir || '/') ;
-    return `<button data-dir="${esc(d.dir)}" class="${d.dir === S.cur ? 'on' : ''}" style="padding-left:${12 + depth * 14}px" title="${esc(d.dir)}">${esc(label)}<span class="n">${d.missing ? `<span class="warn" title="ohne Beschreibung">${d.missing} offen · </span>` : ''}${d.count}</span></button>`;
+    return `<button data-dir="${esc(d.dir)}" class="${d.dir === S.cur ? 'on' : ''}" style="padding-left:${12 + depth * 14}px" title="${esc(d.dir)}">${esc(label)}<span class="n">${d.missing ? `<span class="warn" title="ohne Beschreibung">${d.missing} ohne Text · </span>` : ''}<span class="${d.done === d.count ? 'ok' : ''}" title="überarbeitet / alle">${d.done ? d.done + '/' : ''}${d.count}${d.done ? ' ✓' : ''}</span></span></button>`;
   }).join('') || '<div class="empty">Keine Ordner</div>';
 }
 
@@ -350,8 +353,9 @@ function renderGrid() {
   g.innerHTML = shown.map((s) => {
     const d = desc(s.path);
     const chg = S.pendImg.has(s.path) || S.pendMeta.has(s.path);
-    return `<div class="card${s.path === S.focus ? ' focus' : ''}${S.picked.has(s.path) ? ' picked' : ''}" data-path="${esc(s.path)}">
+    return `<div class="card${s.path === S.focus ? ' focus' : ''}${S.picked.has(s.path) ? ' picked' : ''}${d.ueberarbeitet ? ' done' : ''}" data-path="${esc(s.path)}">
       <input type="checkbox" aria-label="auswählen" ${S.picked.has(s.path) ? 'checked' : ''}>
+      <button type="button" class="donebtn" title="Überarbeitet (antippen zum Umschalten)" aria-label="überarbeitet" aria-pressed="${d.ueberarbeitet}">✓</button>
       ${chg ? '<span class="dot" title="ungespeicherte Änderung"></span>' : ''}
       <div class="th check"><img class="px" alt=""></div>
       <div class="nm" title="${esc(s.path)}">${esc(s.name)}</div>
@@ -395,6 +399,7 @@ async function renderDetail() {
       <div><label for="dRasse">Rasse</label><select id="dRasse">${RASSEN.map(([k, n]) => `<option value="${k}" ${k === fi.rasse ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div><label for="dAlter">Alter</label><select id="dAlter">${ALTER.map(([k, n]) => `<option value="${k}" ${k === fi.alter ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
       <p class="path" id="dZiel">${fi.hoehe ? `Zielhöhe ${fi.hoehe} px` : 'Keine feste Größe'}${d.rasse && d.alter ? '' : ' · aus dem Dateinamen vorgeschlagen'} · <a href="#" id="dSizes" style="color:var(--gold)">Größentabelle</a></p>`; })() : ''}
+    <label class="row done"><input type="checkbox" id="dDone" ${d.ueberarbeitet ? 'checked' : ''}> Überarbeitet</label>
     <label class="row"><input type="checkbox" id="dPick" ${S.picked.has(s.path) ? 'checked' : ''}> Für das Sheet auswählen</label>
     <button id="dEdit">Mit Reglern bearbeiten</button>
     ${S.pendImg.has(s.path) || S.pendMeta.has(s.path) ? '<div class="pending"><p>Dieses Sprite hat ungespeicherte Änderungen.</p><button id="dRevert">Änderungen verwerfen</button></div>' : ''}`;
@@ -430,6 +435,7 @@ async function renderDetail() {
   $('dDesc').oninput = upd; $('dTags').oninput = upd;
   $('dDesc').onchange = () => { buildDirs(); renderFolders(); };
   $('dPick').onchange = (e) => { togglePick(s.path, e.target.checked); };
+  $('dDone').onchange = (e) => setDone(s.path, e.target.checked);
   $('dEdit').onclick = () => openEditor([s.path]);
   const rv = $('dRevert');
   if (rv) rv.onclick = () => { S.pendImg.delete(s.path); S.pendMeta.delete(s.path); buildDirs(); render(); };
@@ -478,6 +484,7 @@ $('grid').onclick = (e) => {
   const c = e.target.closest('.card');
   if (!c) return;
   const p = c.dataset.path;
+  if (e.target.closest('.donebtn')) { setDone(p, !desc(p).ueberarbeitet); return; }
   if (e.target.matches('input[type=checkbox]')) { togglePick(p, e.target.checked); if (p === S.focus) renderDetail(); return; }
   if (e.shiftKey || e.ctrlKey || e.metaKey) { togglePick(p, !S.picked.has(p)); return; }
   document.querySelector('.card.focus')?.classList.remove('focus');
@@ -488,6 +495,21 @@ $('grid').onclick = (e) => {
 let searchT;
 $('search').oninput = () => { clearTimeout(searchT); searchT = setTimeout(() => { S.limit = MAX_CARDS; renderGrid(); }, 200); };
 $('onlyMissing').onchange = () => renderGrid();
+$('fStatus').value = store?.getItem('gsm.status') || '';
+$('fStatus').onchange = () => { try { store?.setItem('gsm.status', $('fStatus').value); } catch {} S.limit = MAX_CARDS; renderGrid(); renderFolders(); };
+// Haken „überarbeitet“ setzen: Karte, Ordnerzähler und Detailansicht aktualisieren (Karte bleibt bis zum nächsten Neuaufbau sichtbar)
+function setDone(p, on) {
+  setDesc(p, { ueberarbeitet: on });
+  const card = document.querySelector(`#grid .card[data-path="${CSS.escape(p)}"]`);
+  if (card) {
+    card.classList.toggle('done', on); card.querySelector('.donebtn')?.setAttribute('aria-pressed', on);
+    const has = S.pendImg.has(p) || S.pendMeta.has(p), dot = card.querySelector('.dot');
+    if (has && !dot) card.insertAdjacentHTML('afterbegin', '<span class="dot" title="ungespeicherte Änderung"></span>');
+    if (!has && dot) dot.remove();
+  }
+  buildDirs(); renderFolders(); renderCounts();
+  if (p === S.focus && $('dDone')) $('dDone').checked = on;
+}
 $('fGebiet').onchange = $('fRolle').onchange = () => { S.limit = MAX_CARDS; renderGrid(); };
 $('onlySel').onchange = () => renderGrid();
 $('btnSelAll').onclick = () => { visible().slice(0, S.limit).forEach((s) => S.picked.add(s.path)); renderGrid(); renderCounts(); };
@@ -1571,6 +1593,7 @@ $('cmGo').onclick = async () => {
         if (d.tags.length) e.tags = d.tags; else delete e.tags;
         if (d.rasse) e.rasse = d.rasse; else delete e.rasse;
         if (d.alter) e.alter = d.alter; else delete e.alter;
+        if (d.ueberarbeitet) e.ueberarbeitet = true; else delete e.ueberarbeitet;
         if (Object.keys(e).length) data.sprites[k] = e; else delete data.sprites[k];
       }
       const sorted = {};
@@ -1607,7 +1630,7 @@ function openAssign(j) {
   const curDir = o >= 0 ? dirOf(imData.man.sprites[o].pfad) : S.cur;
   $('asDir').innerHTML = '<option value="">Alle Ordner</option>' + S.dirs.map((d) => `<option value="${esc(d.dir)}" ${d.dir === curDir ? 'selected' : ''}>${esc(d.dir.startsWith(pre) ? d.dir.slice(pre.length) || '/' : d.dir)} (${d.count})</option>`).join('');
   $('asGebiet').innerHTML = $('fGebiet').innerHTML; $('asRolle').innerHTML = $('fRolle').innerHTML; $('asRolle').disabled = $('fRolle').disabled;
-  $('asGebiet').value = ''; $('asRolle').value = ''; $('asSearch').value = '';
+  $('asGebiet').value = ''; $('asRolle').value = ''; $('asSearch').value = ''; $('asStatus').value = $('fStatus').value;
   renderAssign();
   $('dlgAssign').showModal();
   $('dlgAssign').scrollTop = 0;
@@ -1619,6 +1642,8 @@ function renderAssign() {
   if (ga) list = list.filter((s) => areasOf(s).has(ga));
   if (ro) list = list.filter((s) => rolesOf(s).has(ro));
   if (q) list = list.filter((s) => { const d = desc(s.path), w = S.world?.byPath.get(s.path); return (s.path + ' ' + d.beschreibung + ' ' + d.tags.join(' ') + (w ? ' ' + [...w.titel, ...w.namen].join(' ') : '')).toLowerCase().includes(q); });
+  const ast = $('asStatus').value;
+  if (ast) list = list.filter((s) => !!desc(s.path).ueberarbeitet === (ast === 'fertig'));
   list.sort((a, b) => a.path.localeCompare(b.path, 'de', { numeric: true }));
   const o = ownerOf(asFor), cur = o >= 0 ? imData.man.sprites[o].pfad : null;
   const shown = list.slice(0, 400);
@@ -1653,7 +1678,7 @@ $('asGrid').onclick = async (e) => {
 $('asGrid').onkeydown = (e) => { if (e.key === 'Enter' && e.target.closest('.card')) e.target.click(); };
 let asT;
 $('asSearch').oninput = () => { clearTimeout(asT); asT = setTimeout(renderAssign, 200); };
-$('asDir').onchange = $('asGebiet').onchange = $('asRolle').onchange = renderAssign;
+$('asDir').onchange = $('asGebiet').onchange = $('asRolle').onchange = $('asStatus').onchange = renderAssign;
 $('asClose').onclick = () => $('dlgAssign').close();
 
 // ---------- Optionen-Menü ----------
@@ -1701,7 +1726,7 @@ $('bkGo').onclick = async () => {
     }));
     for (const dir of dirs) {
       const sprites = {};
-      for (const s of list) if (s.dir === dir) { const d = desc(s.path); if (d.beschreibung || d.tags.length || d.rasse || d.alter) sprites[s.name] = Object.fromEntries(Object.entries(d).filter(([, v]) => (Array.isArray(v) ? v.length : v))); }
+      for (const s of list) if (s.dir === dir) { const d = desc(s.path); if (d.beschreibung || d.tags.length || d.rasse || d.alter || d.ueberarbeitet) sprites[s.name] = Object.fromEntries(Object.entries(d).filter(([, v]) => (Array.isArray(v) ? v.length : v))); }
       files.push({ name: (dir ? dir + '/' : '') + META, data: JSON.stringify({ format: META_FORMAT, sprites }, null, 2) + '\n' });
     }
     files.sort((a, b) => a.name.localeCompare(b.name));

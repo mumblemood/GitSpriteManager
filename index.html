@@ -51,6 +51,12 @@ aside .tools{padding:12px;border-bottom:1px solid var(--line)}
 .folders button.on{background:var(--panel2);color:var(--gold);box-shadow:inset 3px 0 var(--gold)}
 .folders .n{margin-left:auto;color:var(--mute);font-size:12px}
 .folders .warn{color:var(--gold);font-size:11px}
+.folders .ok{color:var(--green)}
+.card .donebtn{position:absolute;top:4px;right:4px;width:28px;height:28px;padding:0;border-radius:50%;min-height:0;font-size:15px;line-height:1;background:rgba(20,20,30,.7);border:1px solid var(--line);color:var(--mute);opacity:.55;z-index:1}
+.card .donebtn:hover{opacity:1}
+.card.done .donebtn{background:var(--green);border-color:var(--green);color:#10131a;opacity:1;font-weight:700}
+.card .dot{right:38px!important}
+label.row.done{color:var(--green)}
 main{display:flex;flex-direction:column;overflow:hidden}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}
 .bar .title{font-family:"Pixelify Sans";font-size:20px;margin-right:auto}
@@ -142,7 +148,7 @@ dialog.full .rev{max-height:none;overflow:visible}
 .menu[hidden]{display:none}
 .menu button{text-align:left;border:0;background:none;padding:10px 12px;border-radius:8px}.menu button:hover:not(:disabled){background:#ffffff10}
 .menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
-.filters{display:flex;gap:6px;margin-top:8px}.filters select{flex:1;min-width:0;margin:0;padding:6px 8px;font-size:13px}
+.filters{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.filters select{flex:1 1 30%;min-width:90px;margin:0;padding:6px 8px;font-size:13px}
 .fpprev img{outline:1px dashed #7ed99a;outline-offset:0}
 .stage:not(.full) #fpPrev{position:sticky;top:var(--fh,68px);z-index:2;box-shadow:0 6px 12px #0006}
 .asbar{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin:8px 0 12px}.asbar>*{margin:0}
@@ -203,7 +209,7 @@ dialog .note{font-size:13px;color:var(--mute)}
   <aside>
     <div class="tools">
       <input type="search" id="search" placeholder="Name oder Beschreibung suchen">
-      <div class="filters"><select id="fGebiet" aria-label="Gebiet"><option value="">Alle Gebiete</option></select><select id="fRolle" aria-label="Rolle"><option value="">Alle Rollen</option></select></div>
+      <div class="filters"><select id="fGebiet" aria-label="Gebiet"><option value="">Alle Gebiete</option></select><select id="fRolle" aria-label="Rolle"><option value="">Alle Rollen</option></select><select id="fStatus" aria-label="Bearbeitungsstand"><option value="">Alle Stände</option><option value="offen">Offen</option><option value="fertig">Überarbeitet</option></select></div>
       <label class="row"><input type="checkbox" id="onlyMissing"> Nur ohne Beschreibung</label>
       <label class="row"><input type="checkbox" id="onlySel"> Nur Auswahl</label>
     </div>
@@ -329,7 +335,7 @@ dialog .note{font-size:13px;color:var(--mute)}
 <div class="fhead"><h2>Zuordnen zu …</h2><button class="x" id="asClose" aria-label="Schließen" title="Schließen">✕</button></div>
 <div class="in">
   <p class="note" id="asInfo"></p>
-  <div class="asbar"><input type="search" id="asSearch" placeholder="Name, Beschreibung, Person oder Titel suchen"><select id="asDir" aria-label="Ordner"></select><select id="asGebiet" aria-label="Gebiet"></select><select id="asRolle" aria-label="Rolle"></select></div>
+  <div class="asbar"><input type="search" id="asSearch" placeholder="Name, Beschreibung, Person oder Titel suchen"><select id="asDir" aria-label="Ordner"></select><select id="asGebiet" aria-label="Gebiet"></select><select id="asRolle" aria-label="Rolle"></select><select id="asStatus" aria-label="Bearbeitungsstand"><option value="">Alle Stände</option><option value="offen">Offen</option><option value="fertig">Überarbeitet</option></select></div>
   <div class="grid asgrid" id="asGrid"></div>
 </div>
 </dialog>

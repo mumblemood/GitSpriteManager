@@ -3,7 +3,7 @@
 {
 'use strict';
 
-const VERSION = '2026-12-13l';
+const VERSION = '2026-12-13m';
 const META = 'sprites.meta.json';
 const META_FORMAT = 'gitspritemanager-meta/1';
 const SHEET_FORMAT = 'gitspritesheet/1';

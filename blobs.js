@@ -463,6 +463,16 @@
     }
     const bgc = opt.bg;
     const nearBg = (r, g, bl) => bgc && Math.max(Math.abs(r - bgc[0]), Math.abs(g - bgc[1]), Math.abs(bl - bgc[2])) < 100;
+    // Randsäume entmischen: Randpixel = Figurfarbe + Anteil Hintergrund. Zu viel Hintergrund -> transparent,
+    // sonst die reine Figurfarbe. Danach zählen Randpixel voll.
+    let mask = b.mask, fix = null;
+    if (opt.unmix != null && (opt.unmixBg || bgc)) {
+      const u = unmix(img, b, opt.unmixBg || bgc, opt.unmix);
+      mask = u.mask; fix = u.fix;
+      // Rand neu bestimmen (für die Gewichtung) – entmischte Pixel sind sauber
+      for (let p = 0; p < edge.length; p++) if (fix[p] >= 0 || !mask[p]) edge[p] = 0;
+    }
+    const at = (x, y) => { const p = y * b.w + x, f = fix && fix[p]; return f >= 0 && f !== null ? ((b.y + Math.floor(f / b.w)) * W + b.x + f % b.w) * 4 : ((b.y + y) * W + b.x + x) * 4; };
     // Palette
     let pal;
     if (opt.palette === 'orig' && orig) pal = paletteOf(orig);
@@ -470,7 +480,7 @@
       const samples = [];
       const step = Math.max(1, Math.floor(b.n / 15000));
       let t = 0;
-      for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.mask[y * b.w + x] && !edge[y * b.w + x] && t++ % step === 0) { const i = ((b.y + y) * W + b.x + x) * 4; if (!nearBg(d[i], d[i + 1], d[i + 2])) samples.push([d[i], d[i + 1], d[i + 2]]); }
+      for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (mask[y * b.w + x] && !edge[y * b.w + x] && t++ % step === 0) { const i = at(x, y); if (!nearBg(d[i], d[i + 1], d[i + 2])) samples.push([d[i], d[i + 1], d[i + 2]]); }
       pal = kmeans(samples, opt.colors || 32);
     }
     const near = new Map();
@@ -495,9 +505,9 @@
       votes.fill(0); let on = 0, all = 0;
       for (let y = y0; y < y1 && y < b.h; y++) for (let x = x0; x < x1 && x < b.w; x++) {
         all++;
-        if (!b.mask[y * b.w + x]) continue;
+        if (!mask[y * b.w + x]) continue;
         on++;
-        const i = ((b.y + y) * W + b.x + x) * 4;
+        const i = at(x, y);
         if (nearBg(d[i], d[i + 1], d[i + 2])) continue;
         votes[idx(i)] += edge[y * b.w + x] ? 0.15 : 1;
       }
@@ -518,6 +528,64 @@
     }
     if (opt.trim) { const bb = root.PNG.bbox(out); if (bb) return root.PNG.crop(out, bb.x, bb.y, bb.w, bb.h); }
     return out;
+  }
+
+  /**
+   * JPG-Randsäume entmischen. Für jedes Pixel in Randnähe (bis 3 px) wird unter den Nachbarn,
+   * die mindestens so tief in der Figur liegen, die Figurfarbe F gesucht, auf deren Linie zum
+   * Hintergrund B das Pixel C liegt: C ≈ F + a·(B − F). Gewählt wird die reinste (größtes a).
+   * a > limit -> transparent, sonst Farbe von F. Rückgabe: neue Maske, fix[p] = Quellpixel oder -1.
+   */
+  function unmix(img, b, bg, limit) {
+    const { width: W, data: d } = img, w = b.w, h = b.h, n = w * h;
+    const mask = b.mask.slice(), fix = new Int32Array(n).fill(-1);
+    // Tiefe = Abstand zum Rand der Figur (8er-Nachbarschaft), höchstens 4
+    const depth = new Uint8Array(n).fill(255), q = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const p = y * w + x;
+      if (!mask[p]) continue;
+      let border = x === 0 || y === 0 || x === w - 1 || y === h - 1;
+      for (let dy = -1; dy <= 1 && !border; dy++) for (let dx = -1; dx <= 1; dx++) if (!mask[p + dy * w + dx]) { border = true; break; }
+      if (border) { depth[p] = 1; q.push(p); }
+    }
+    for (let qi = 0; qi < q.length; qi++) {
+      const p = q[qi], x = p % w, y = (p - x) / w, dp = depth[p];
+      if (dp >= 4) continue;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const r = ny * w + nx;
+        if (mask[r] && depth[r] > dp + 1) { depth[r] = dp + 1; q.push(r); }
+      }
+    }
+    const R = 3;
+    const res = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const p = y * w + x;
+      if (!mask[p] || depth[p] > 3) continue;
+      const i = ((b.y + y) * W + b.x + x) * 4, C = [d[i], d[i + 1], d[i + 2]];
+      let best = -1, ba = 0;
+      for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if ((!dx && !dy) || nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const r = ny * w + nx;
+        if (!b.mask[r] || depth[r] < depth[p]) continue;
+        const j = ((b.y + ny) * W + b.x + nx) * 4;
+        const F0 = d[j], F1 = d[j + 1], F2 = d[j + 2];
+        const v0 = bg[0] - F0, v1 = bg[1] - F1, v2 = bg[2] - F2, vv = v0 * v0 + v1 * v1 + v2 * v2;
+        if (vv < 3600) continue; // Figurfarbe fast wie Hintergrund: nicht entscheidbar
+        const a = ((C[0] - F0) * v0 + (C[1] - F1) * v1 + (C[2] - F2) * v2) / vv;
+        if (a <= 0.08 || a > 1.05) continue;
+        const e = Math.hypot(C[0] - F0 - a * v0, C[1] - F1 - a * v1, C[2] - F2 - a * v2);
+        if (e > 14 + 30 * a) continue;
+        if (a > ba) { ba = a; best = r; }
+      }
+      if (best >= 0) res.push([p, ba, best]);
+    }
+    for (const [p, a, r] of res) { if (a > limit) mask[p] = 0; else fix[p] = r; }
+    // Quellpixel, die selbst transparent wurden, nicht als Farbquelle nehmen
+    for (const [p] of res) if (fix[p] >= 0 && !mask[fix[p]]) fix[p] = -1;
+    return { mask, fix };
   }
 
   /**
@@ -583,5 +651,5 @@
     return out;
   }
 
-  root.Blobs = { findBlobs, findFrames, frameBlob, assign, assignByLook, render, pixelSize, blobImage, borderBg, orderRows };
+  root.Blobs = { unmix, findBlobs, findFrames, frameBlob, assign, assignByLook, render, pixelSize, blobImage, borderBg, orderRows };
 })(typeof window !== 'undefined' ? window : globalThis);

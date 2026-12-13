@@ -385,6 +385,51 @@ def mischfarben(pal, bg):
     return res
 
 
+def entmischen(sub, m, bg, grenze):
+    """JPG-Randsäume entmischen (wie die App): Randpixel C ≈ F + a·(B − F) mit F = reinste
+    Figurfarbe unter den Nachbarn, die mindestens so tief in der Figur liegen.
+    a > grenze -> transparent, sonst Farbe von F. Rückgabe: neue Maske, Farben, entmischt-Maske."""
+    h, w = m.shape
+    # Tiefe (Abstand zum Figurrand, 8er-Nachbarschaft, höchstens 4)
+    depth = np.where(m, 255, 0).astype(np.int32)
+    cur = m.copy()
+    for k in range(1, 5):
+        p = np.pad(cur, 1, constant_values=False)
+        inner = np.ones_like(cur)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                inner &= p[1 + dy:1 + dy + h, 1 + dx:1 + dx + w]
+        ring = cur & ~inner
+        depth[ring] = k
+        cur = inner
+    f = sub.astype(np.float32)
+    B = np.asarray(bg, np.float32)
+    zone = m & (depth <= 3)
+    best_a = np.zeros((h, w), np.float32)
+    best_c = f.copy()
+    R = 3
+    fp = np.pad(f, ((R, R), (R, R), (0, 0)))
+    mp = np.pad(m, R, constant_values=False)
+    dp = np.pad(depth, R, constant_values=0)
+    for dy in range(-R, R + 1):
+        for dx in range(-R, R + 1):
+            if not dx and not dy:
+                continue
+            F = fp[R + dy:R + dy + h, R + dx:R + dx + w]
+            ok = zone & mp[R + dy:R + dy + h, R + dx:R + dx + w] & (dp[R + dy:R + dy + h, R + dx:R + dx + w] >= depth)
+            v = B - F
+            vv = (v * v).sum(2)
+            a = ((f - F) * v).sum(2) / np.maximum(vv, 1)
+            e = np.linalg.norm(f - F - a[..., None] * v, axis=2)
+            ok &= (vv >= 3600) & (a > 0.08) & (a <= 1.05) & (e <= 14 + 30 * a) & (a > best_a)
+            best_a[ok] = a[ok]
+            best_c[ok] = F[ok]
+    hit = best_a > 0
+    m2 = m & ~(hit & (best_a > grenze))
+    col = np.where((hit & m2)[..., None], best_c, f)
+    return m2, col.round().astype(int), hit
+
+
 def edge_mask(m):
     """Pixel bis 2 px neben dem Hintergrund (bei JPG mit Hintergrundfarbe vermischt)."""
     p = np.pad(m, 2, constant_values=False)
@@ -396,15 +441,18 @@ def edge_mask(m):
     return m & ~inner
 
 
-def render(rgb, b, th, tw=None, bg=None, palette=None, colors=32, outline=None):
+def render(rgb, b, th, tw=None, bg=None, palette=None, colors=32, outline=None, saum=None):
     m = b["mask"]
     h, w = m.shape
     sub = rgb[b["y"]:b["y"] + h, b["x"]:b["x"] + w].astype(int)
+    sauber = np.zeros(m.shape, bool)
+    if saum is not None and bg is not None:
+        m, sub, sauber = entmischen(sub, m, bg, saum)
     s = th / h
     if tw is not None and w * s > tw:
         s = tw / w
     dw, dh = max(1, round(w * s)), max(1, round(h * s))
-    edge = edge_mask(m)
+    edge = edge_mask(m) & ~sauber
     near_bg = (np.abs(sub - bg).max(2) < 100) if bg is not None else np.zeros(m.shape, bool)
     if palette is None or not len(palette):
         smp = sub[m & ~edge & ~near_bg]
@@ -496,6 +544,9 @@ def main():
     ap.add_argument("manifest", help="JSON-Manifest des Exports")
     ap.add_argument("--original", help="exportiertes Sheet (PNG): bessere Zuordnung und Originalfarben")
     ap.add_argument("--farben", choices=["neu", "original"], default="neu", help="Palette aus dem neuen Bild (Standard) oder vom alten Sprite (braucht --original)")
+    ap.add_argument("--saum", default="35", metavar="PROZENT",
+                    help="JPG-Randsäume entfernen: Randpixel mit mehr als PROZENT Hintergrundfarbe werden transparent, "
+                         "die übrigen bekommen die reine Figurfarbe (Standard 35, 'aus' schaltet es ab)")
     ap.add_argument("--umriss", action="store_true", help="1-px-Umriss in Dunkelviolett ergänzen")
     ap.add_argument("--bereich", action="append", default=[], metavar="DATEI=x,y,b,h",
                     help="Bereich von Hand setzen, z. B. haendlerin.png=410,120,90,160 (Pixel im KI-Bild); mehrfach möglich")
@@ -554,6 +605,7 @@ def main():
         return
 
     outline = (20, 12, 28) if a.umriss else None
+    saum = None if a.saum.lower() in ("aus", "off", "0") else float(a.saum.rstrip("%")) / 100
     imgs = []
     for k, sp in enumerate(sprites):
         name = os.path.basename(sp["pfad"])
@@ -573,7 +625,7 @@ def main():
             pal = np.unique(o[o[..., 3] == 255][:, :3], axis=0)
             if len(pal) > 1024:
                 pal = None
-        im = render(rgb, b, th, tw, bg=bg, palette=pal, outline=outline)
+        im = render(rgb, b, th, tw, bg=bg, palette=pal, outline=outline, saum=saum)
         imgs.append(im)
         print(f"  {name}: Figur {i + 1}, {im.shape[1]} × {im.shape[0]} px")
 

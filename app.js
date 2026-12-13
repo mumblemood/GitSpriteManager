@@ -3,7 +3,7 @@
 {
 'use strict';
 
-const VERSION = '2026-12-13a';
+const VERSION = '2026-12-13b';
 const META = 'sprites.meta.json';
 const META_FORMAT = 'gitspritemanager-meta/1';
 const SHEET_FORMAT = 'gitspritesheet/1';
@@ -769,7 +769,9 @@ async function buildImport() {
     warn.unshift((imData.frameNote ? imData.frameNote + ' ' : '') + `${imData.blobs.length} ${what} erkannt, ${man.sprites.length} Sprites im Manifest` + (imData.blobs.length - used.size ? `, ${imData.blobs.length - used.size} ohne Zuordnung` : '') + '. Zuordnung bitte prüfen und bei Bedarf über die Auswahl korrigieren.');
   }
   const grow = $('imGrow').checked, clean = $('imClean').checked;
-  const fopt = { size: $('imSize').value, palette: $('imPal').value, colors: 32, outline: $('imOutline').checked ? [20, 12, 28] : null, bg: man.raster?.hintergrund ? hexRgb(man.raster.hintergrund) : null };
+  const fopt = { size: $('imSize').value, palette: $('imPal').value, colors: 32, outline: $('imOutline').checked ? [20, 12, 28] : null, bg: man.raster?.hintergrund ? hexRgb(man.raster.hintergrund) : null,
+    unmix: $('imUnmix').checked ? +$('imUnmixVal').value / 100 : null, unmixBg: imData.bgc?.rgb || null };
+  unmixText();
   const rows = [];
   for (const [k, sp] of man.sprites.entries()) {
     const r = { path: sp.pfad, notes: [], k };
@@ -940,7 +942,15 @@ function drawManual() {
   $('imManSel').onchange = () => drawManual();
 }
 $('imClean').onchange = () => buildImport();
-['imMode', 'imSize', 'imPal', 'imOutline'].forEach((id) => ($(id).onchange = () => buildImport()));
+function unmixText() {
+  const on = $('imUnmix').checked, v = $('imUnmixVal').value;
+  $('imUnmixVal').disabled = !on;
+  $('imUnmixTxt').textContent = on ? `Randpixel mit mehr als ${v} % Hintergrundfarbe werden transparent, die übrigen bekommen die reine Figurfarbe` : 'aus';
+}
+$('imUnmixVal').oninput = unmixText;
+$('imUnmixVal').onchange = () => { try { localStorage.setItem('gsm.unmix', $('imUnmixVal').value); } catch {} buildImport(); };
+try { const v = localStorage.getItem('gsm.unmix'); if (v) $('imUnmixVal').value = v; } catch {}
+['imMode', 'imSize', 'imPal', 'imOutline', 'imUnmix'].forEach((id) => ($(id).onchange = () => buildImport()));
 
 // ---------- Bereinigung verlustbehafteter Bilder (JPG, Bilder ohne Alpha) ----------
 async function decodeOther(file) {

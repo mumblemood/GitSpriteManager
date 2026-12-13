@@ -76,6 +76,8 @@ python tools/jpg_zu_png.py gemini.jpg sheet.json --vorschau          # nur Berei
 python tools/jpg_zu_png.py gemini.jpg sheet.json --bereich haendlerin.png=410,120,90,160
 ```
 
+JPG-Randsäume: Ein Randpixel wird als Mischung aus Figurfarbe und Hintergrundfarbe zerlegt. Liegt der Hintergrundanteil über dem Grenzwert, wird es transparent, sonst bekommt es die reine Figurfarbe. In der App stellst du den Grenzwert im Import per Schieberegler ein (Standard 35 %), im Skript mit `--saum 25` (oder `--saum aus`).
+
 Ausgabe neben dem Bild: `<name>_bereiche.png` (Kontrolle), `<name>_sauber.png` + `<name>_sauber.json` (in die App laden), `einzeln/`. Optionen: `--farben original` (Palette des alten Sprites), `--umriss` (1-px-Umriss), `--ausgabe ORDNER`.
 
 ## Gemini-Gem

@@ -83,7 +83,7 @@ main{display:flex;flex-direction:column;overflow:hidden}
 [hidden]{display:none!important}
 .pklist{max-height:34vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:2px 12px;margin-top:6px}.pklist label.row{align-items:flex-start;margin:10px 0}.pklist input{margin-top:4px}
 .sz{border-collapse:collapse;width:100%}.sz th,.sz td{padding:4px 6px;text-align:left;font-size:14px}.sz input{width:80px}
-.manual{margin-top:6px}.mrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.mrow label{margin:0}.mrow select{width:auto;max-width:100%}.mcanvas{border-radius:10px;overflow:auto;max-height:540px;margin-top:6px}.mcanvas canvas{display:block;touch-action:none;cursor:crosshair;max-width:100%}
+.manual{margin-top:6px}.mrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.mrow label{margin:0}.mrow select{width:auto;max-width:100%}.mcanvas{border-radius:10px;overflow:auto;max-height:540px;margin-top:6px}.unmix{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0;font-size:14px}.unmix label{display:flex;gap:8px;align-items:center}#imUnmixTxt{color:var(--muted,#9a93ad);font-size:12px;flex-basis:100%}.unmix input[type=range]{flex:1;min-width:140px}.mcanvas canvas{display:block;touch-action:none;cursor:crosshair;max-width:100%}
 .empty{color:var(--mute);text-align:center;padding:40px 16px}
 .pending{margin-top:18px;padding:12px;border:1px dashed var(--gold);border-radius:10px}
 .pending p{margin:0 0 8px;font-size:14px}
@@ -230,6 +230,9 @@ dialog .note{font-size:13px;color:var(--mute)}
     <div class="only-free"><label for="imPal">Farben</label><select id="imPal"><option value="neu">Aus dem neuen Bild (32 Farben)</option><option value="orig">Palette des alten Sprites</option></select></div>
   </div>
   <label class="row only-free"><input type="checkbox" id="imOutline"> Dunklen 1-px-Umriss ergänzen</label>
+  <div class="row only-free unmix"><label><input type="checkbox" id="imUnmix" checked> JPG-Randsäume entfernen</label>
+    <input type="range" id="imUnmixVal" min="5" max="95" step="5" value="35" aria-label="Grenzwert Hintergrundanteil">
+    <span id="imUnmixTxt"></span></div>
   <div class="blobs only-free" id="imBlobs"></div>
   <div class="only-free manual">
     <div class="mrow"><label for="imManSel">Bereich von Hand setzen für</label><select id="imManSel"></select></div>

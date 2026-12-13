@@ -103,8 +103,8 @@ dialog.full .rev{max-height:none;overflow:visible}
 .sbar{position:fixed;top:68px;right:0;bottom:0;width:22px;background:#14121c;border-left:1px solid var(--line);z-index:4;touch-action:none}
 .sbar .thumb{position:absolute;left:3px;right:3px;top:0;min-height:44px;border-radius:8px;background:var(--mute);cursor:grab}
 .sbar .thumb:active{background:var(--gold);cursor:grabbing}
-.stage{position:relative;width:fit-content;max-width:100%;border-radius:10px;overflow:hidden;background:#14121c}
-.stage canvas{display:block;touch-action:none;max-width:100%}
+.stage{position:relative;width:fit-content;max-width:100%;border-radius:10px;background:#14121c}
+.stage canvas{display:block;touch-action:none;max-width:100%;border-radius:10px 10px 0 0}
 .stage.full{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;max-width:none;border-radius:0;z-index:20}
 .stage.full canvas{width:100%;height:100%}
 .ztools{position:absolute;right:8px;top:8px;display:flex;gap:4px;align-items:center;background:#14121ccc;border-radius:10px;padding:4px}
@@ -129,6 +129,16 @@ dialog.full .rev{max-height:none;overflow:visible}
 .stage .missing{padding:6px 10px;margin:0;background:#1a1726}
 .stage.full .missing{position:absolute;left:8px;top:8px;max-width:calc(100% - 260px);border-radius:10px;background:#14121ce0}
 .stage.full .fitpanel{max-height:calc(100% - 70px);overflow-y:auto}
+.menuwrap{position:relative}
+.burger{width:42px;height:38px;padding:0;display:flex;align-items:center;justify-content:center}
+.menu{position:absolute;right:0;top:calc(100% + 6px);min-width:240px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px;z-index:50;box-shadow:0 12px 30px #0008;display:flex;flex-direction:column;gap:2px}
+.menu[hidden]{display:none}
+.menu button{text-align:left;border:0;background:none;padding:10px 12px;border-radius:8px}.menu button:hover:not(:disabled){background:#ffffff10}
+.menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+.filters{display:flex;gap:6px;margin-top:8px}.filters select{flex:1;min-width:0;margin:0;padding:6px 8px;font-size:13px}
+.fpprev img{outline:1px dashed #7ed99a;outline-offset:0}
+.stage:not(.full) #fpPrev{position:sticky;top:var(--fh,68px);z-index:2;box-shadow:0 6px 12px #0006}
+.stage.full #fpPrev{position:sticky;top:-8px;z-index:2;box-shadow:0 6px 12px #0006}
 dialog::backdrop{background:#07060bcc}
 dialog form,dialog .in{padding:20px 22px}
 dialog h2{font-size:24px;color:var(--gold);margin-bottom:8px}
@@ -167,14 +177,24 @@ dialog .note{font-size:13px;color:var(--mute)}
   <h1><svg width="26" height="22" viewBox="0 0 13 11" shape-rendering="crispEdges" aria-hidden="true"><path fill="#f0b94a" d="M0 2h1v1h1v1h1V2h1v1h1V1h1V0h1v1h1v2h1V2h1v2h1V3h1V2h1v9H0z"/><path fill="#14121c" d="M3 7h1v1H3zm3 0h1v1H6zm3 0h1v1H9z"/></svg>Sprite-Manager</h1>
   <div class="repo" id="repoInfo">Nicht verbunden</div>
   <button id="btnChanges" disabled>Änderungen<span class="pill" id="pendCount">0</span></button>
-  <button id="btnSizes">Größen</button>
-  <button id="btnConnect">Verbindung</button>
+  <div class="menuwrap">
+    <button id="btnMenu" class="burger" aria-label="Optionen" title="Optionen" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <div class="menu" id="menu" hidden role="menu">
+      <button id="btnConnect" role="menuitem">Verbindung</button>
+      <button id="btnSizes" role="menuitem">Figurengrößen</button>
+      <hr>
+      <button id="btnBackup" role="menuitem" disabled>Backup als ZIP herunterladen</button>
+      <button id="btnZipImport" role="menuitem" disabled>Backup (ZIP) einspielen</button>
+    </div>
+  </div>
+  <input type="file" id="fileZip" accept=".zip,application/zip" hidden>
 </header>
 
 <div class="app">
   <aside>
     <div class="tools">
       <input type="search" id="search" placeholder="Name oder Beschreibung suchen">
+      <div class="filters"><select id="fGebiet" aria-label="Gebiet"><option value="">Alle Gebiete</option></select><select id="fRolle" aria-label="Rolle"><option value="">Alle Rollen</option></select></div>
       <label class="row"><input type="checkbox" id="onlyMissing"> Nur ohne Beschreibung</label>
       <label class="row"><input type="checkbox" id="onlySel"> Nur Auswahl</label>
     </div>
@@ -188,6 +208,7 @@ dialog .note{font-size:13px;color:var(--mute)}
       <button id="btnSelAll" disabled>Alle sichtbaren wählen</button>
       <button id="btnSelNone" disabled>Auswahl leeren</button>
       <button id="btnExport" class="primary" disabled>Sheet exportieren</button>
+      <button id="btnEdit" disabled>Mit Reglern bearbeiten</button>
       <button id="btnImport" disabled>Sheet importieren</button>
       <input type="file" id="filePng" accept="image/*,.png,.jpg,.jpeg,.webp" hidden><input type="file" id="fileJson" hidden>
     </div>
@@ -261,7 +282,7 @@ dialog .note{font-size:13px;color:var(--mute)}
 
 <!-- Import -->
 <dialog id="dlgImport" class="full">
-<div class="fhead"><h2>Sheet importieren</h2><button class="primary" id="imGo">Übernehmen</button><button class="x" id="imCancel" aria-label="Schließen" title="Schließen">✕</button></div>
+<div class="fhead"><h2 id="imTitle">Sheet importieren</h2><button class="primary" id="imGo">Übernehmen</button><button class="x" id="imCancel" aria-label="Schließen" title="Schließen">✕</button></div>
 <div class="in">
   <p class="note" id="imInfo"></p>
   <div class="settings">
@@ -293,6 +314,17 @@ dialog .note{font-size:13px;color:var(--mute)}
 <div class="sbar" id="imBar"><div class="thumb"></div></div>
 </dialog>
 
+<!-- Backup -->
+<dialog id="dlgBackup"><div class="in">
+  <h2>Backup als ZIP</h2>
+  <p class="note">Das ZIP enthält die Sprites mit Ordnern wie im Repo, je Ordner die sprites.meta.json mit allen Beschreibungen (auch ungespeicherte Änderungen) und eine Info-Datei. Über „Backup (ZIP) einspielen“ lässt es sich wieder laden; Abweichungen landen dann unter „Änderungen“.</p>
+  <label class="row"><input type="radio" name="bkScope" value="dir" checked> <span id="bkDirTxt">Aktueller Ordner</span></label>
+  <label class="row"><input type="radio" name="bkScope" value="view"> <span id="bkViewTxt">Aktuelle Ansicht (Filter/Suche)</span></label>
+  <label class="row"><input type="radio" name="bkScope" value="all"> <span id="bkAllTxt">Alle Sprites</span></label>
+  <p class="note" id="bkNote"></p>
+  <div class="acts"><button id="bkCancel">Abbrechen</button><button class="primary" id="bkGo">ZIP erstellen</button></div>
+</div></dialog>
+
 <!-- Änderungen / Commit -->
 <dialog id="dlgCommit"><div class="in">
   <h2>Änderungen committen</h2>
@@ -307,6 +339,7 @@ dialog .note{font-size:13px;color:var(--mute)}
 
 <script src="png.js"></script>
 <script src="blobs.js"></script>
+<script src="zip.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

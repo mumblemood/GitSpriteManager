@@ -72,6 +72,12 @@ Der Import öffnet im Vollbild (X oben rechts schließt, Scrollleiste rechts zum
 
 Das Bild zeigt den Ausschnitt mit den Figuren und je Figur einen Rahmen mit dem Namen des Sprites. Rahmen antippen, verschieben oder an den grünen Punkten ziehen; die Figur wird neu freigestellt. Am gewählten Rahmen hängen zwei Symbole: Einpassen (Rahmen auf die Umrisse der Figur; angeschnittene Nachbarn fliegen raus, eine abgeschnittene Figur wird vervollständigt) und Löschen. Nach dem Einpassen erscheint das Feld „Einpassen“ mit Live-Vorschau des fertigen Sprites und drei Reglern (0–100), die sofort neu einpassen: Toleranz (wie viel hintergrundähnliche Farbe wegfällt), Kleine Teile mitnehmen (abgesetzte Teile wie Schwertspitzen) und Abstand zum Rahmen. Die Werte bleiben gespeichert. Unter dem Bild: Zuordnung ändern und Höhe setzen. Zoomen mit zwei Fingern, Strg + Mausrad oder den Knöpfen oben rechts im Bild; mit einem Finger auf freier Fläche verschieben. Das Vollbild-Symbol zeigt nur das Bild bildschirmfüllend. Sprites ohne Figur stehen unter „Ohne Figur“: Knopf antippen, dann eine freie Figur antippen oder einen neuen Rahmen ziehen.
 
+## Filter, Optionen, Backup
+
+- **Gebiet und Rolle:** Links unter der Suche. Gebiete kommen aus den Ordnern unter `gebiete/` und aus `data/prototyp.json` (Personen mit `gebiet` und `bild`/`portraet`); Rollen sind die Gruppen (`fraktion`: Stadt, Dorf, Feind, Diener, Kult, Wache) und Titel der Personen. Die Suche findet auch Namen und Titel der Personen.
+- **Optionen (☰ oben rechts):** Verbindung, Figurengrößen, Backup als ZIP (aktueller Ordner, aktuelle Ansicht oder alles; mit sprites.meta.json je Ordner, ungespeicherte Änderungen inklusive) und Backup (ZIP) einspielen (abweichende Bilder und Beschreibungen landen unter „Änderungen“).
+- **Mit Reglern bearbeiten:** Im Detailfeld oder für die Auswahl. Öffnet vorhandene Sprites im selben Editor wie den Import; ohne Reglerbewegung bleibt jedes Sprite bitgenau gleich (Größe und Palette wie im Original). So lassen sich z. B. Konturen nachschneiden, Säume entfernen, Farben anpassen oder ein Umriss ergänzen.
+
 ## Gemini-Gem
 
 [docs/gemini-gem-prompt.md](docs/gemini-gem-prompt.md) enthält die Anweisungen für einen Gemini-Gem, der Sheets und Manifeste im Stil von Crownfall bearbeitet und beschreibt.

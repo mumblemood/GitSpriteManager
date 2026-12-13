@@ -477,8 +477,12 @@
     const at = (x, y) => { const p = y * b.w + x, f = fix && fix[p]; return f >= 0 && f !== null ? ((b.y + Math.floor(f / b.w)) * W + b.x + f % b.w) * 4 : ((b.y + y) * W + b.x + x) * 4; };
     // Palette
     let pal;
-    if (opt.palette === 'orig' && orig) pal = paletteOf(orig);
-    if (!pal || !pal.length || pal.length > 1024) {
+    if (opt.palette === 'orig' && orig) {
+      pal = paletteOf(orig);
+      // Farbanzahl-Regler verändert: Originalpalette auf weniger Farben bringen
+      if (opt.colorsSet && pal.length > (opt.colors || 32)) pal = kmeans(pal, opt.colors);
+    }
+    if (!pal || !pal.length || (pal.length > 1024 && opt.palette !== 'orig')) {
       const samples = [];
       const step = Math.max(1, Math.floor(b.n / 15000));
       let t = 0;
@@ -497,7 +501,11 @@
       });
     }
     const near = new Map();
+    // exakte Treffer zuerst (Originalpalette bleibt so bitgenau erhalten)
+    const exact = new Map(pal.map((p, k) => [(p[0] << 16) | (p[1] << 8) | p[2], k]));
     const idx = (i) => {
+      const ex = exact.get((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+      if (ex !== undefined) return ex;
       const key = (d[i] >> 2) << 12 | (d[i + 1] >> 2) << 6 | d[i + 2] >> 2;
       let r = near.get(key);
       if (r === undefined) {
@@ -609,7 +617,7 @@
    * Inhalt eines Zielrahmens freistellen: Hintergrund von den Rahmenkanten her entfernen,
    * Hilfslinienfarbe ignorieren. Rückgabe wie ein Blob (Bildkoordinaten).
    */
-  function frameBlob(img, inner, bg, guide, k = 1) {
+  function frameBlob(img, inner, bg, guide, k = 1, shadow = true, keepAll = false) {
     const tol = 32 * k;
     const sub = root.PNG.crop(img, inner.x, inner.y, inner.w, inner.h);
     const dist = bgDist(sub, bg);
@@ -619,11 +627,11 @@
     const mask = new Uint8Array(inner.w * inner.h);
     let n = 0;
     for (let p = 0; p < mask.length; p++) if (!outside[p] && !(gm && gm[p])) { mask[p] = 1; n++; }
-    keepMain(mask, inner.w, inner.h);
+    if (!keepAll) keepMain(mask, inner.w, inner.h);
     n = mask.reduce((a, v) => a + v, 0);
     let b = { x: inner.x, y: inner.y, w: inner.w, h: inner.h, n, mask };
     // Schatten wie bei freien Figuren abtrennen (Koordinaten relativ zum Ausschnitt)
-    const local = tighten(dropShadow(sub, { ...b, x: 0, y: 0 }, outside, k));
+    const local = tighten(shadow ? dropShadow(sub, { ...b, x: 0, y: 0 }, outside, k) : { ...b, x: 0, y: 0 });
     return { ...local, x: local.x + inner.x, y: local.y + inner.y };
   }
 

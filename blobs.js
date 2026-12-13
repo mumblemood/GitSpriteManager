@@ -81,7 +81,7 @@
    * Abgedunkelte Hintergrundfarbe (Schatten auf farbigem Grund, z. B. Lila auf Magenta):
    * Pixel ≈ k · Hintergrund. Nur bei kräftig farbigem Hintergrund sinnvoll.
    */
-  function tintMask(img, bg, extra) {
+  function tintMask(img, bg, extra, k = 1) {
     const c = bg.rgb, d = img.data, m = new Uint8Array(img.width * img.height);
     if (extra) m.set(extra);
     const mx = Math.max(...c), mn = Math.min(...c);
@@ -91,7 +91,7 @@
       const k = (d[i] * c[0] + d[i + 1] * c[1] + d[i + 2] * c[2]) / bb;
       if (k < 0.3 || k > 1.1) continue;
       const r = Math.hypot(d[i] - k * c[0], d[i + 1] - k * c[1], d[i + 2] - k * c[2]);
-      if (r < 42) m[p] = 1;
+      if (r < 42 * k) m[p] = 1;
     }
     return m;
   }
@@ -138,14 +138,14 @@
    * Bodenschatten abtrennen: flache, dunkle, wenig gesättigte Flächen im unteren Teil einer
    * Figur, die an den Hintergrund grenzen.
    */
-  function dropShadow(img, b) {
+  function dropShadow(img, b, _o, k = 1) {
     const { width: W, data: d } = img;
     const cand = new Uint8Array(b.w * b.h);
     for (let y = Math.floor(b.h * 0.6); y < b.h; y++) for (let x = 0; x < b.w; x++) {
       if (!b.mask[y * b.w + x]) continue;
       const i = ((b.y + y) * W + b.x + x) * 4;
       const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
-      if (lum(d, i) < 50 && mx - mn < 30) cand[y * b.w + x] = 1;
+      if (lum(d, i) < 50 * k && mx - mn < 30 * k) cand[y * b.w + x] = 1;
     }
     // Spaltenweise von unten: dunkle Schattenpixel unterhalb des untersten echten Figurpixels entfernen
     let removed = 0;
@@ -172,8 +172,9 @@
     const dist = bgDist(img, bg);
     const scale = Math.max(1, Math.min(W, H) / 200);
     const guide = opt.guide ? guideMask(img, opt.guide) : null;
-    const outside = floodOutside(img, dist, opt.tol ?? 24, tintMask(img, bg, guide));
-    fillHoles(W, H, dist, outside, Math.round((scale * 2.5) ** 2));
+    const k = opt.k ?? 1; // Freistell-Stärke: 0 = nur exakte Hintergrundfarbe, 1 = normal, 2 = kräftig
+    const outside = floodOutside(img, dist, opt.tol ?? 24 * k, tintMask(img, bg, guide, k));
+    fillHoles(W, H, dist, outside, Math.round((scale * 2.5) ** 2), 12 * k);
     const fig = new Uint8Array(W * H);
     for (let p = 0; p < fig.length; p++) fig[p] = outside[p] || (guide && guide[p]) ? 0 : 1;
     // Zusammenhangskomponenten (8er-Nachbarschaft)
@@ -235,7 +236,7 @@
         const l = lab[(g.y0 + y) * W + g.x0 + x];
         if (l >= 0 && g.ids.has(l)) mask[y * w + x] = 1;
       }
-      return opt.keepShadow ? { x: g.x0, y: g.y0, w, h, n: g.n, mask } : dropShadow(img, { x: g.x0, y: g.y0, w, h, n: g.n, mask }, outside);
+      return opt.keepShadow ? { x: g.x0, y: g.y0, w, h, n: g.n, mask } : dropShadow(img, { x: g.x0, y: g.y0, w, h, n: g.n, mask }, outside, k);
     });
     // Zu wenige Figuren? Dann berühren sich vermutlich Nachbarn: auffällig breite Flächen an der dünnsten Stelle teilen
     if (opt.expect) {
@@ -462,7 +463,8 @@
       }
     }
     const bgc = opt.bg;
-    const nearBg = (r, g, bl) => bgc && Math.max(Math.abs(r - bgc[0]), Math.abs(g - bgc[1]), Math.abs(bl - bgc[2])) < 100;
+    const nbT = opt.nearBg ?? 100;
+    const nearBg = (r, g, bl) => bgc && Math.max(Math.abs(r - bgc[0]), Math.abs(g - bgc[1]), Math.abs(bl - bgc[2])) < nbT;
     // Randsäume entmischen: Randpixel = Figurfarbe + Anteil Hintergrund. Zu viel Hintergrund -> transparent,
     // sonst die reine Figurfarbe. Danach zählen Randpixel voll.
     let mask = b.mask, fix = null;
@@ -511,7 +513,7 @@
         if (nearBg(d[i], d[i + 1], d[i + 2])) continue;
         votes[idx(i)] += edge[y * b.w + x] ? 0.15 : 1;
       }
-      if (!all || on / all < 0.5) continue;
+      if (!all || on / all < (opt.cover ?? 0.5)) continue;
       let bk = 0; for (let k = 1; k < pal.length; k++) if (votes[k] > votes[bk]) bk = k;
       if (!(votes[bk] > 0)) continue;
       const o = ((dy + ty) * tw + dx + tx) * 4;
@@ -592,12 +594,13 @@
    * Inhalt eines Zielrahmens freistellen: Hintergrund von den Rahmenkanten her entfernen,
    * Hilfslinienfarbe ignorieren. Rückgabe wie ein Blob (Bildkoordinaten).
    */
-  function frameBlob(img, inner, bg, guide, tol = 32) {
+  function frameBlob(img, inner, bg, guide, k = 1) {
+    const tol = 32 * k;
     const sub = root.PNG.crop(img, inner.x, inner.y, inner.w, inner.h);
     const dist = bgDist(sub, bg);
     const gm = guide ? guideMask(sub, guide) : null;
-    const outside = floodOutside(sub, dist, tol, tintMask(sub, bg, gm));
-    fillHoles(inner.w, inner.h, dist, outside, Math.max(4, Math.round((inner.h / 25) ** 2)));
+    const outside = floodOutside(sub, dist, tol, tintMask(sub, bg, gm, k));
+    fillHoles(inner.w, inner.h, dist, outside, Math.max(4, Math.round((inner.h / 25) ** 2)), 12 * k);
     const mask = new Uint8Array(inner.w * inner.h);
     let n = 0;
     for (let p = 0; p < mask.length; p++) if (!outside[p] && !(gm && gm[p])) { mask[p] = 1; n++; }
@@ -605,8 +608,29 @@
     n = mask.reduce((a, v) => a + v, 0);
     let b = { x: inner.x, y: inner.y, w: inner.w, h: inner.h, n, mask };
     // Schatten wie bei freien Figuren abtrennen (Koordinaten relativ zum Ausschnitt)
-    const local = tighten(dropShadow(sub, { ...b, x: 0, y: 0 }, outside));
+    const local = tighten(dropShadow(sub, { ...b, x: 0, y: 0 }, outside, k));
     return { ...local, x: local.x + inner.x, y: local.y + inner.y };
+  }
+
+  /** Nur die Teile von nb behalten, die mit dem Blob ref zusammenhängen (8er-Nachbarschaft) */
+  function keepLinked(nb, ref) {
+    const { w, h } = nb, lab = new Uint8Array(w * h), st = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const p = y * w + x;
+      if (!nb.mask[p]) continue;
+      const rx = nb.x + x - ref.x, ry = nb.y + y - ref.y;
+      if (rx >= 0 && ry >= 0 && rx < ref.w && ry < ref.h && ref.mask[ry * ref.w + rx]) { lab[p] = 1; st.push(p); }
+    }
+    if (!st.length) return nb;
+    while (st.length) {
+      const p = st.pop(), x = p % w;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, q = p + dy * w + dx;
+        if (nx < 0 || nx >= w || q < 0 || q >= lab.length || lab[q] || !nb.mask[q]) continue;
+        lab[q] = 1; st.push(q);
+      }
+    }
+    return tighten({ ...nb, mask: lab });
   }
 
   /** Rahmen eines Blobs auf seinen Inhalt verkleinern */
@@ -651,5 +675,5 @@
     return out;
   }
 
-  root.Blobs = { unmix, findBlobs, findFrames, frameBlob, assign, assignByLook, render, pixelSize, blobImage, borderBg, orderRows };
+  root.Blobs = { keepLinked, tighten, unmix, findBlobs, findFrames, frameBlob, assign, assignByLook, render, pixelSize, blobImage, borderBg, orderRows };
 })(typeof window !== 'undefined' ? window : globalThis);

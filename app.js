@@ -3,7 +3,7 @@
 {
 'use strict';
 
-const VERSION = '2026-12-13c';
+const VERSION = '2026-12-13d';
 const META = 'sprites.meta.json';
 const META_FORMAT = 'gitspritemanager-meta/1';
 const SHEET_FORMAT = 'gitspritesheet/1';
@@ -696,11 +696,12 @@ async function importFiles(files) {
     const aspectOk = !R || Math.abs(sheet.width / sheet.height - R.breite / R.hoehe) / (R.breite / R.hoehe) < 0.03;
     if (lossy) warn.push(isPng ? 'Das Bild hat keine Transparenz mehr; der Hintergrund wird entfernt.' : `Das Bild ist ein ${/webp/i.test(pngF.type + pngF.name) ? 'WebP' : 'JPG'} ohne Transparenz und mit Kompressionsfehlern; es wird bereinigt. PNG ist besser.`);
     $('imClean').checked = lossy || !sized;
-    $('imMode').value = R?.zielrahmen ? 'rahmen' : aspectOk ? 'raster' : 'frei';
+    $('imMode').value = R?.zielrahmen || !aspectOk ? 'rahmen' : 'raster';
     imData = { raw: sheet, man, warn, name: pngF.name, sized };
     await buildImport();
     $('status').style.display = 'none';
     $('dlgImport').showModal();
+    $('dlgImport').scrollTop = 0; requestAnimationFrame(() => { drawManual && $('imMode').value !== 'raster' && drawManual(); imBarSync(); });
   } catch (e) { status('Import fehlgeschlagen: ' + e.message, 'err', 10000); }
 }
 
@@ -714,12 +715,23 @@ function importDesc(sp) {
   };
 }
 
+// Freistell-Stärke aus dem Schieber (0–100, 50 = normal)
+const cutK = () => +$('imCutVal').value / 50;
+// Zielhöhe eines Sprites: von Hand > feste Höhe > Manifest/Größentabelle; null = wie das alte Sprite
+function targetH(sp, k) {
+  const o = imData.hOver?.[k];
+  if (o) return o;
+  const mode = $('imSize').value;
+  if (mode === 'fest') return Math.max(1, +$('imFixH').value || 0) || null;
+  if (mode === 'orig') return null;
+  return sp.zielhoehe ?? (isFigure(sp.pfad) ? heightFor(sp.rasse || figInfo(sp.pfad).rasse, sp.alter || figInfo(sp.pfad).alter) : null);
+}
 async function buildImport() {
   const { man, raw } = imData;
   const mode = $('imMode').value, free = mode !== 'raster';
   document.querySelectorAll('.only-raster').forEach((e) => (e.hidden = free));
   document.querySelectorAll('.only-free').forEach((e) => (e.hidden = !free));
-  if (imData.blobMode !== mode) { imData.blobs = null; imData.blobMode = mode; imData.sel = imData.pend = null; }
+  if (imData.blobMode !== mode) { imData.blobs = null; imData.blobMode = mode; imData.sel = imData.pend = imData.view = null; }
   const warn = [...imData.warn];
   let sheet = raw;
   if (!free) {
@@ -746,12 +758,12 @@ async function buildImport() {
       }
       if (frames) {
         const bgFb = bgc || Blobs.borderBg(raw);
-        imData.blobs = frames.map((f) => ({ ...Blobs.frameBlob(raw, f.inner, bgFb, guide), frameH: f.inner.h, fx: f.inner.x, fy: f.inner.y, fw: f.inner.w, fh: f.inner.h }));
+        imData.blobs = frames.map((f) => ({ ...Blobs.frameBlob(raw, f.inner, bgFb, guide, cutK()), frameH: f.inner.h, fx: f.inner.x, fy: f.inner.y, fw: f.inner.w, fh: f.inner.h }));
         imData.assign = imData.sized ? man.sprites.map((_, k) => k) : Blobs.assign(man.sprites, frames.map((f) => ({ x: f.inner.x, y: f.inner.y, w: f.inner.w, h: f.inner.h })), raw, man.raster);
       }
     }
     if (!imData.blobs) {
-      const fb = Blobs.findBlobs(raw, { bg: bgc || undefined, guide, expect: man.sprites.length });
+      const fb = Blobs.findBlobs(raw, { bg: bgc || undefined, guide, expect: man.sprites.length, k: cutK() });
       imData.blobs = fb.blobs;
       // Bildmodelle ordnen Figuren gern neu an: nach Aussehen (und Reihenfolge) zuordnen
       const origs = await Promise.all(man.sprites.map(async (sp) => {
@@ -770,8 +782,8 @@ async function buildImport() {
   }
   const grow = $('imGrow').checked, clean = $('imClean').checked;
   const fopt = { size: $('imSize').value, palette: $('imPal').value, colors: 32, outline: $('imOutline').checked ? [20, 12, 28] : null, bg: man.raster?.hintergrund ? hexRgb(man.raster.hintergrund) : null,
-    unmix: $('imUnmix').checked ? +$('imUnmixVal').value / 100 : null, unmixBg: imData.bgc?.rgb || null };
-  unmixText();
+    unmix: +$('imUnmixVal').value / 100, unmixBg: imData.bgc?.rgb || null, cover: 0.25 + 0.5 * (+$('imCutVal').value / 100), nearBg: 100 * cutK() };
+  sliderText();
   const rows = [];
   for (const [k, sp] of man.sprites.entries()) {
     const r = { path: sp.pfad, notes: [], k };
@@ -787,11 +799,11 @@ async function buildImport() {
         r.blob = bi;
         if (bi >= 0) {
           const b = imData.blobs[bi];
-          const th = sp.zielhoehe ?? (isFigure(sp.pfad) ? heightFor(sp.rasse || figInfo(sp.pfad).rasse, sp.alter || figInfo(sp.pfad).alter) : null);
-          if (fopt.size === 'ziel' && th) r.img = Blobs.render(raw, b, before, { ...fopt, scale: th / b.h, trim: true });
+          const th = targetH(sp, k);
+          if (th) r.img = Blobs.render(raw, b, before, { ...fopt, scale: th / b.h, trim: true });
           else if (fopt.size === 'ziel' && b.frameH && sp.ziel) r.img = Blobs.render(raw, b, before, { ...fopt, scale: sp.ziel.hoehe / b.frameH, trim: true });
-          else r.img = Blobs.render(raw, b, before, { ...fopt, size: fopt.size === 'ziel' ? 'orig' : fopt.size, target: { w: sp.breite, h: sp.hoehe } });
-          if (th) r.notes.push(`Zielhöhe ${th} px`);
+          else r.img = Blobs.render(raw, b, before, { ...fopt, size: 'orig', target: { w: sp.breite, h: sp.hoehe } });
+          if (th) r.notes.push(`Höhe ${th} px` + (imData.hOver?.[k] ? ' (von Hand)' : ''));
           r.imgChanged = !before || !PNG.same(before, r.img);
           r.notes.push(`${r.img.width} × ${r.img.height} px` + (before && (before.width !== r.img.width || before.height !== r.img.height) ? ` (vorher ${before.width} × ${before.height})` : ''));
         } else { r.imgChanged = false; r.notes.push('Keine Figur zugeordnet, Bild bleibt unverändert'); }
@@ -894,9 +906,17 @@ function drawManual() {
   ensureFrames();
   if (imData.sel != null && imData.sel >= imData.blobs.length) imData.sel = null;
   const cv = $('imCanvas'), box = cv.parentElement.parentElement;
-  const f = Math.min(1.5, (box.clientWidth || 700) / raw.width, Math.max(360, innerHeight * 0.62) / raw.height);
+  // Ausschnitt nach Inhalt: alle Rahmen plus Rand
+  if (!imData.view) {
+    let x0 = raw.width, y0 = raw.height, x1 = 0, y1 = 0;
+    for (const b of imData.blobs) { x0 = Math.min(x0, b.fx); y0 = Math.min(y0, b.fy); x1 = Math.max(x1, b.fx + b.fw); y1 = Math.max(y1, b.fy + b.fh); }
+    const m = Math.round(Math.max(raw.width, raw.height) * 0.04);
+    imData.view = x1 > x0 ? { x: Math.max(0, x0 - m), y: Math.max(0, y0 - m), w: Math.min(raw.width, x1 + m) - Math.max(0, x0 - m), h: Math.min(raw.height, y1 + m) - Math.max(0, y0 - m) } : { x: 0, y: 0, w: raw.width, h: raw.height };
+  }
+  const V = imData.view;
+  const f = Math.min(4, (box.clientWidth || 700) / V.w, Math.max(320, innerHeight * 0.8) / V.h);
   imData.cf = f;
-  cv.width = Math.round(raw.width * f); cv.height = Math.round(raw.height * f);
+  cv.width = Math.round(V.w * f); cv.height = Math.round(V.h * f);
   if (!imData.rawCanvas) {
     const c = document.createElement('canvas'); c.width = raw.width; c.height = raw.height;
     c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(raw.data.buffer.slice(raw.data.byteOffset, raw.data.byteOffset + raw.data.byteLength)), raw.width, raw.height), 0, 0);
@@ -904,7 +924,8 @@ function drawManual() {
   }
   const g = cv.getContext('2d');
   g.imageSmoothingEnabled = false;
-  g.drawImage(imData.rawCanvas, 0, 0, cv.width, cv.height);
+  g.drawImage(imData.rawCanvas, V.x, V.y, V.w, V.h, 0, 0, cv.width, cv.height);
+  g.save(); g.translate(-V.x * f, -V.y * f);
   g.font = '600 11px Inter, sans-serif';
   const draw = (j) => {
     const b = imData.blobs[j], o = ownerOf(j), sel = imData.sel === j;
@@ -924,6 +945,7 @@ function drawManual() {
   imData.blobs.forEach((_, j) => { if (j !== imData.sel) draw(j); });
   if (imData.sel != null) draw(imData.sel);
   if (ed?.kind === 'new') { g.strokeStyle = '#7ed99a'; g.lineWidth = 2; g.setLineDash([4, 3]); const r = normRect(ed); g.strokeRect(r.x * f, r.y * f, r.w * f, r.h * f); g.setLineDash([]); }
+  g.restore();
   drawSide();
 }
 function handles(b) {
@@ -946,7 +968,17 @@ function drawSide() {
   const j = imData.sel;
   if (j == null) { $('imSel').innerHTML = '<span class="hint">Rahmen antippen, um ihn zu verschieben oder an den grünen Punkten zu vergrößern.</span>'; return; }
   const o = ownerOf(j);
-  $('imSel').innerHTML = `<label for="imSelK">Figur gehört zu</label><select id="imSelK"><option value="-1">niemandem</option>${man.sprites.map((sp, k) => `<option value="${k}" ${k === o ? 'selected' : ''}>${esc(baseOf(sp.pfad))}</option>`).join('')}</select>`;
+  const th = o >= 0 ? targetH(man.sprites[o], o) : null;
+  $('imSel').innerHTML = `<label for="imSelK">Figur gehört zu</label><select id="imSelK"><option value="-1">niemandem</option>${man.sprites.map((sp, k) => `<option value="${k}" ${k === o ? 'selected' : ''}>${esc(baseOf(sp.pfad))}</option>`).join('')}</select>`
+    + (o >= 0 ? `<label for="imSelH">Höhe</label><input type="number" id="imSelH" min="4" max="512" value="${th || ''}" placeholder="alt"><span class="hint">px</span>` : '')
+    + `<button type="button" id="imFit" title="Rahmen an die Umrisse der Figur anpassen">Einpassen</button><button type="button" id="imDel">Rahmen löschen</button>`;
+  if ($('imSelH')) $('imSelH').onchange = () => { (imData.hOver ||= {})[o] = Math.max(4, Math.round(+$('imSelH').value)) || null; buildImport(); };
+  $('imDel').onclick = () => {
+    imData.blobs.splice(j, 1); imData.blobUrls.splice(j, 1);
+    imData.assign = imData.assign.map((a) => (a === j ? -1 : a > j ? a - 1 : a));
+    imData.sel = null; buildImport();
+  };
+  $('imFit').onclick = () => fitFrame(j);
   $('imSelK').onchange = () => {
     const v = +$('imSelK').value;
     imData.assign.forEach((b, k) => { if (b === j) imData.assign[k] = -1; });
@@ -954,14 +986,35 @@ function drawSide() {
     buildImport();
   };
 }
-async function refreeze(j, rect) {
+// Rahmen auf die Umrisse der Figur bringen. Ist die Figur am Rahmen abgeschnitten, wird dort gesucht, wie weit sie reicht.
+async function fitFrame(j) {
+  const { raw } = imData;
+  let b = imData.blobs[j];
+  for (let it = 0; it < 4; it++) {
+    const t = { l: b.x <= b.fx + 1, r: b.x + b.w >= b.fx + b.fw - 1, o: b.y <= b.fy + 1, u: b.y + b.h >= b.fy + b.fh - 1 };
+    if (!t.l && !t.r && !t.o && !t.u) break;
+    const gx = Math.round(b.w * 0.3) + 4, gy = Math.round(b.h * 0.3) + 4;
+    const x0 = Math.max(0, b.fx - (t.l ? gx : 0)), y0 = Math.max(0, b.fy - (t.o ? gy : 0));
+    const x1 = Math.min(raw.width, b.fx + b.fw + (t.r ? gx : 0)), y1 = Math.min(raw.height, b.fy + b.fh + (t.u ? gy : 0));
+    if (x1 - x0 === b.fw && y1 - y0 === b.fh) break;
+    if (await refreeze(j, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, true) === false) break;
+    b = imData.blobs[j];
+  }
+  const p = framePad();
+  Object.assign(b, { fx: Math.max(0, b.x - p), fy: Math.max(0, b.y - p) });
+  b.fw = Math.min(raw.width, b.x + b.w + p) - b.fx; b.fh = Math.min(raw.height, b.y + b.h + p) - b.fy;
+  await buildImport();
+}
+async function refreeze(j, rect, keep) {
   const { raw } = imData;
   const r = { x: Math.max(0, rect.x), y: Math.max(0, rect.y) };
   r.w = Math.min(raw.width, rect.x + rect.w) - r.x; r.h = Math.min(raw.height, rect.y + rect.h) - r.y;
   if (r.w < 4 || r.h < 4) return false;
-  const b = Blobs.frameBlob(raw, r, imData.bgc, imData.guide);
-  if (!b.n) { status('In diesem Rahmen ist keine Figur (nur Hintergrund).', 'err', 5000); return false; }
-  Object.assign(b, { fx: r.x, fy: r.y, fw: r.w, fh: r.h, manual: true });
+  let b = Blobs.frameBlob(raw, r, imData.bgc, imData.guide, cutK());
+  // beim Neu-Freistellen nur die Teile behalten, die zur bisherigen Figur gehören (keine Nachbarn im Rahmen)
+  if (keep && j != null && b.n) b = Blobs.keepLinked(b, imData.blobs[j]);
+  if (!b.n) { if (!keep) status('In diesem Rahmen ist keine Figur (nur Hintergrund).', 'err', 5000); return false; }
+  Object.assign(b, { fx: r.x, fy: r.y, fw: r.w, fh: r.h, manual: keep ? imData.blobs[j].manual : true });
   if (j != null && imData.blobs[j].frameH) b.frameH = imData.blobs[j].frameH;
   const url = await imgUrl(Blobs.blobImage(raw, b));
   if (j == null) { imData.blobs.push(b); imData.blobUrls.push(url); return imData.blobs.length - 1; }
@@ -969,7 +1022,7 @@ async function refreeze(j, rect) {
 }
 {
   const cv = $('imCanvas');
-  const pos = (e) => { const r = cv.getBoundingClientRect(), f = imData.cf; return [(e.clientX - r.left) * cv.width / r.width / f, (e.clientY - r.top) * cv.height / r.height / f]; };
+  const pos = (e) => { const r = cv.getBoundingClientRect(), f = imData.cf, V = imData.view; return [(e.clientX - r.left) * cv.width / r.width / f + V.x, (e.clientY - r.top) * cv.height / r.height / f + V.y]; };
   const hitR = (e) => (e.pointerType === 'touch' ? 16 : 9) / imData.cf * (cv.width / cv.getBoundingClientRect().width);
   cv.addEventListener('pointerdown', (e) => {
     if (!imData?.raw || !imData.blobs) return;
@@ -1046,15 +1099,29 @@ async function refreeze(j, rect) {
   cv.addEventListener('pointercancel', () => end(true));
 }
 $('imClean').onchange = () => buildImport();
-function unmixText() {
-  const on = $('imUnmix').checked, v = $('imUnmixVal').value;
-  $('imUnmixVal').disabled = !on;
-  $('imUnmixTxt').textContent = on ? `Randpixel mit mehr als ${v} % Hintergrundfarbe werden transparent, die übrigen bekommen die reine Figurfarbe` : 'aus';
+function sliderText() {
+  const u = +$('imUnmixVal').value, c = +$('imCutVal').value;
+  $('imUnmixTxt').textContent = u >= 100 ? '100 %: kein Randpixel wird entfernt, nur die Farbe gereinigt' : `Randpixel mit mehr als ${u} % Hintergrundfarbe werden transparent`;
+  $('imCutTxt').textContent = c < 35 ? `${c}: schont die Figur, lässt eher Hintergrund stehen` : c > 65 ? `${c}: schneidet kräftig, entfernt auch hintergrundähnliche Farben` : `${c}: normal`;
 }
-$('imUnmixVal').oninput = unmixText;
-$('imUnmixVal').onchange = () => { try { localStorage.setItem('gsm.unmix', $('imUnmixVal').value); } catch {} buildImport(); };
-try { const v = localStorage.getItem('gsm.unmix'); if (v) $('imUnmixVal').value = v; } catch {}
-['imMode', 'imSize', 'imPal', 'imOutline', 'imUnmix'].forEach((id) => ($(id).onchange = () => buildImport()));
+for (const id of ['imUnmixVal', 'imCutVal']) {
+  $(id).oninput = sliderText;
+  try { const v = localStorage.getItem('gsm.' + id); if (v != null) $(id).value = v; } catch {}
+}
+$('imUnmixVal').onchange = () => { try { localStorage.setItem('gsm.imUnmixVal', $('imUnmixVal').value); } catch {} buildImport(); };
+$('imCutVal').onchange = async () => {
+  try { localStorage.setItem('gsm.imCutVal', $('imCutVal').value); } catch {}
+  // alle Rahmen mit der neuen Stärke neu freistellen, Rahmen und Zuordnung bleiben
+  if (imData?.blobs && $('imMode').value !== 'raster') {
+    ensureFrames();
+    for (let j = 0; j < imData.blobs.length; j++) await refreeze(j, { x: imData.blobs[j].fx, y: imData.blobs[j].fy, w: imData.blobs[j].fw, h: imData.blobs[j].fh }, true);
+  }
+  buildImport();
+};
+$('imSize').addEventListener('change', () => { $('imFixH').hidden = $('imSize').value !== 'fest'; });
+$('imFixH').onchange = () => buildImport();
+sliderText();
+['imMode', 'imSize', 'imPal', 'imOutline'].forEach((id) => ($(id).onchange = () => buildImport()));
 
 // ---------- Bereinigung verlustbehafteter Bilder (JPG, Bilder ohne Alpha) ----------
 async function decodeOther(file) {
@@ -1263,6 +1330,41 @@ $('status').onclick = () => ($('status').style.display = 'none');
 // ---------- Start ----------
 loadCfg();
 document.title = 'Sprite-Manager';
+// ---------- Greifbare Scrollleiste für Vollbild-Dialoge ----------
+function fullScroll(dlg, bar) {
+  const thumb = bar.firstElementChild;
+  const sync = () => {
+    const head = dlg.querySelector('.fhead');
+    const top = head ? head.offsetHeight : 0;
+    bar.style.top = top + 'px';
+    const H = dlg.clientHeight, S = dlg.scrollHeight, track = bar.clientHeight;
+    bar.hidden = S <= H + 2;
+    const th = Math.max(44, track * H / S);
+    thumb.style.height = th + 'px';
+    thumb.style.top = ((track - th) * dlg.scrollTop / Math.max(1, S - H)) + 'px';
+  };
+  dlg.addEventListener('scroll', sync);
+  addEventListener('resize', sync);
+  new ResizeObserver(sync).observe(dlg.querySelector('.in'));
+  let drag = null;
+  const go = (clientY, off) => {
+    const r = bar.getBoundingClientRect(), th = thumb.offsetHeight;
+    const t = Math.min(1, Math.max(0, (clientY - r.top - off) / Math.max(1, r.height - th)));
+    dlg.scrollTop = t * (dlg.scrollHeight - dlg.clientHeight);
+  };
+  bar.addEventListener('pointerdown', (e) => {
+    const tr = thumb.getBoundingClientRect();
+    const off = e.target === thumb ? e.clientY - tr.top : thumb.offsetHeight / 2;
+    drag = off; bar.setPointerCapture(e.pointerId); go(e.clientY, off); e.preventDefault();
+  });
+  bar.addEventListener('pointermove', (e) => { if (drag != null) go(e.clientY, drag); });
+  bar.addEventListener('pointerup', () => (drag = null));
+  bar.addEventListener('pointercancel', () => (drag = null));
+  return sync;
+}
+const imBarSync = fullScroll($('dlgImport'), $('imBar'));
+addEventListener('resize', () => { if ($('dlgImport').open && imData?.blobs && $('imMode').value !== 'raster') drawManual(); });
+
 $('appVersion').textContent = 'Version ' + VERSION;
 render();
 if (S.cfg.token) connect();

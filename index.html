@@ -90,6 +90,19 @@ main{display:flex;flex-direction:column;overflow:hidden}
 
 /* Dialoge */
 dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:0;width:min(760px,94vw);max-height:90vh}
+dialog.full{width:100vw;height:100vh;height:100dvh;max-width:100vw;max-height:none;margin:0;border:0;border-radius:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;padding-right:22px}
+dialog.full::-webkit-scrollbar{display:none}
+dialog.full .fhead{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:10px;padding:12px 22px;background:var(--panel);border-bottom:1px solid var(--line)}
+dialog.full .fhead h2{margin:0;flex:1;font-size:22px}
+dialog.full .x{font-size:20px;width:42px;height:42px;padding:0;display:flex;align-items:center;justify-content:center}
+dialog.full .in{max-width:1100px;margin:0 auto}
+dialog.full .rev{max-height:none;overflow:visible}
+.settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:4px 18px;margin:6px 0}
+.settings .hrow{display:flex;gap:8px}.settings .hrow input{width:90px}
+.slider input[type=range]{width:100%}.slider .hint,.hint{color:var(--mute);font-size:12px}
+.sbar{position:fixed;top:68px;right:0;bottom:0;width:22px;background:#14121c;border-left:1px solid var(--line);z-index:4;touch-action:none}
+.sbar .thumb{position:absolute;left:3px;right:3px;top:0;min-height:44px;border-radius:8px;background:var(--mute);cursor:grab}
+.sbar .thumb:active{background:var(--gold);cursor:grabbing}
 dialog::backdrop{background:#07060bcc}
 dialog form,dialog .in{padding:20px 22px}
 dialog h2{font-size:24px;color:var(--gold);margin-bottom:8px}
@@ -221,31 +234,32 @@ dialog .note{font-size:13px;color:var(--mute)}
 </div></dialog>
 
 <!-- Import -->
-<dialog id="dlgImport"><div class="in">
-  <h2>Sheet importieren</h2>
+<dialog id="dlgImport" class="full">
+<div class="fhead"><h2>Sheet importieren</h2><button class="primary" id="imGo">Übernehmen</button><button class="x" id="imCancel" aria-label="Schließen" title="Schließen">✕</button></div>
+<div class="in">
   <p class="note" id="imInfo"></p>
+  <div class="settings">
+    <div><label for="imMode">Lesart</label><select id="imMode"><option value="rahmen">Figuren erkennen (Bild von der KI)</option><option value="raster">Pixelgenau nach Manifest (unbearbeitetes PNG)</option></select></div>
+    <div class="only-free"><label for="imSize">Figurenhöhe</label><div class="hrow"><select id="imSize"><option value="ziel">Nach Größentabelle (Rasse × Alter)</option><option value="orig">Wie das alte Sprite</option><option value="fest">Feste Höhe für alle</option></select><input type="number" id="imFixH" min="4" max="512" value="50" hidden aria-label="Feste Höhe in Pixeln"></div></div>
+    <div class="only-free slider"><label for="imCutVal">Freistellen</label><input type="range" id="imCutVal" min="0" max="100" step="5" value="50"><span class="hint" id="imCutTxt"></span></div>
+    <div class="only-free slider"><label for="imUnmixVal">JPG-Randsäume</label><input type="range" id="imUnmixVal" min="0" max="100" step="5" value="35"><span class="hint" id="imUnmixTxt"></span></div>
+  </div>
+  <details class="opts"><summary>Weitere Einstellungen</summary>
+    <div class="only-free"><label for="imPal">Farben</label><select id="imPal"><option value="neu">Aus dem neuen Bild (32 Farben)</option><option value="orig">Palette des alten Sprites</option></select></div>
+    <label class="row only-free"><input type="checkbox" id="imOutline"> Dunklen 1-px-Umriss ergänzen</label>
+    <label class="row only-raster"><input type="checkbox" id="imClean"> Bild bereinigen (für JPG oder Bilder ohne Transparenz): Hintergrund entfernen, Farben auf die Originalpalette setzen</label>
+    <label class="row only-raster"><input type="checkbox" id="imGrow"> Größenänderung erlauben: Inhalt, der über den alten Rand hinaus in die Zelle reicht, vergrößert das Sprite</label>
+  </details>
   <div class="only-free editor">
     <div class="mcanvas check"><canvas id="imCanvas"></canvas></div>
     <div class="edbar" id="imSel"></div>
     <div class="edbar missing" id="imMissing"></div>
     <p class="note">Gold: zugeordnete Figur, gestrichelt: freie Figur, grün: gewählter Rahmen. Nach dem Verschieben oder Vergrößern wird die Figur im Rahmen neu freigestellt.</p>
   </div>
-  <details class="opts"><summary>Einstellungen</summary>
-  <div class="cols">
-    <div><label for="imMode">Lesart</label><select id="imMode"><option value="rahmen">Zielrahmen (Export für KI)</option><option value="raster">Raster: Positionen aus dem Manifest</option><option value="frei">Frei: Figuren automatisch erkennen</option></select></div>
-    <div class="only-free"><label for="imSize">Größe</label><select id="imSize"><option value="ziel">Zielhöhe aus der Größentabelle</option><option value="orig">Wie das alte Sprite</option><option value="raster">Erkanntes Pixelraster (neue Größe)</option></select></div>
-    <div class="only-free"><label for="imPal">Farben</label><select id="imPal"><option value="neu">Aus dem neuen Bild (32 Farben)</option><option value="orig">Palette des alten Sprites</option></select></div>
-  </div>
-  <label class="row only-free"><input type="checkbox" id="imOutline"> Dunklen 1-px-Umriss ergänzen</label>
-  <div class="row only-free unmix"><label><input type="checkbox" id="imUnmix" checked> JPG-Randsäume entfernen</label>
-    <input type="range" id="imUnmixVal" min="5" max="95" step="5" value="35" aria-label="Grenzwert Hintergrundanteil">
-    <span id="imUnmixTxt"></span></div>
-  <label class="row only-raster"><input type="checkbox" id="imClean"> Bild bereinigen (für JPG oder Bilder ohne Transparenz): Hintergrund entfernen, Farben auf die Originalpalette setzen</label>
-  <label class="row only-raster"><input type="checkbox" id="imGrow"> Größenänderung erlauben: Inhalt, der über den alten Rand hinaus in die Zelle reicht, vergrößert das Sprite</label>
-  </details>
   <div class="rev" id="imList"></div>
-  <div class="acts"><button id="imCancel">Abbrechen</button><button class="primary" id="imGo">Übernehmen</button></div>
-</div></dialog>
+</div>
+<div class="sbar" id="imBar"><div class="thumb"></div></div>
+</dialog>
 
 <!-- Änderungen / Commit -->
 <dialog id="dlgCommit"><div class="in">

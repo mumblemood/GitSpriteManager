@@ -61,9 +61,16 @@ Figuren haben eine feste sichtbare Höhe je Rasse und Alter (Tabelle unter „Gr
 
 „Für KI-Bearbeitung vorbereiten“ im Export bringt jede Figur auf ihre Zielhöhe, legt einen Rahmen in Cyan um die Zielfläche und füllt den Hintergrund mit einer wählbaren Farbe. Der Import findet die Rahmen auch in skalierten JPGs wieder, entfernt Hintergrund (nur von außen, per Flutfüllung), Rahmen und Bodenschatten und rechnet jede Figur auf ihre Zielhöhe herunter. Ohne Rahmen erkennt der Import die Figuren frei.
 
-## Rahmen im Import bearbeiten
+## Import
 
-Im Import (Modus „Zielrahmen“ oder „Frei“) zeigt der Dialog das ganze Bild mit einem Rahmen je erkannter Figur und dem Namen des zugeordneten Sprites. Rahmen antippen, dann verschieben oder an den grünen Punkten (Kanten, Ecken) vergrößern; die Figur wird im neuen Rahmen neu freigestellt. Unter dem Bild lässt sich die Zuordnung des gewählten Rahmens ändern. Sprites ohne Figur stehen als Knöpfe unter „Ohne Figur“: Knopf antippen, dann eine freie (gestrichelte) Figur antippen oder einen neuen Rahmen ziehen. Eine Zeile in der Liste antippen wählt ihren Rahmen. Lesart, Größe, Farben, Umriss und Randsäume liegen unter „Einstellungen“ und sind automatisch vorbelegt.
+Der Import öffnet im Vollbild (X oben rechts schließt, Scrollleiste rechts zum Greifen). Oben stehen nur die nötigen Einstellungen:
+
+- **Lesart:** „Figuren erkennen“ für Bilder von der KI (mit oder ohne Zielrahmen), „Pixelgenau nach Manifest“ für ein unverändertes PNG. Wird automatisch gewählt.
+- **Figurenhöhe:** nach Größentabelle (Rasse × Alter), wie das alte Sprite oder eine feste Höhe für alle. Pro Sprite lässt sich die Höhe beim gewählten Rahmen überschreiben.
+- **Freistellen (0–100):** kleiner schont die Figur (weniger Schatten- und Randabzug, auch hintergrundähnliche Farben bleiben), größer schneidet kräftiger.
+- **JPG-Randsäume (0–100):** Randpixel mit mehr als diesem Anteil Hintergrundfarbe werden transparent, die übrigen bekommen die reine Figurfarbe.
+
+Das Bild zeigt den Ausschnitt mit den Figuren und je Figur einen Rahmen mit dem Namen des Sprites. Rahmen antippen, verschieben oder an den grünen Punkten ziehen; die Figur wird neu freigestellt. Beim gewählten Rahmen: Zuordnung ändern, Höhe setzen, „Einpassen“ (Rahmen auf die Umrisse der Figur, auch wenn sie abgeschnitten war) und „Rahmen löschen“. Sprites ohne Figur stehen unter „Ohne Figur“: Knopf antippen, dann eine freie Figur antippen oder einen neuen Rahmen ziehen.
 
 ## Python-Skript: KI-JPG zu sauberem PNG
 

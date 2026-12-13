@@ -633,6 +633,46 @@
     return tighten({ ...nb, mask: lab });
   }
 
+  /**
+   * Nur die Hauptfigur in einem Rahmen behalten: größtes Teil plus kleine, nahe Teile (Schwertspitze, Feder).
+   * Teile, die am Rahmenrand angeschnitten sind und nicht zur Hauptfigur gehören, sind Nachbarn und fliegen raus.
+   * frame in Bildkoordinaten. Rückgabe: Blob mit main = Rahmen des größten Teils.
+   */
+  function mainOnly(b, frame) {
+    const { w, h } = b, lab = new Int32Array(w * h).fill(-1), comps = [], st = [];
+    for (let s0 = 0; s0 < lab.length; s0++) {
+      if (!b.mask[s0] || lab[s0] >= 0) continue;
+      const c = { id: comps.length, n: 0, x0: w, y0: h, x1: -1, y1: -1 };
+      lab[s0] = c.id; st.push(s0);
+      while (st.length) {
+        const p = st.pop(), x = p % w, y = (p - x) / w;
+        c.n++; if (x < c.x0) c.x0 = x; if (x > c.x1) c.x1 = x; if (y < c.y0) c.y0 = y; if (y > c.y1) c.y1 = y;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const q = ny * w + nx;
+          if (b.mask[q] && lab[q] < 0) { lab[q] = c.id; st.push(q); }
+        }
+      }
+      comps.push(c);
+    }
+    if (comps.length < 1) return b;
+    const main = comps.reduce((a, c) => (c.n > a.n ? c : a));
+    const gap = Math.max(3, (main.y1 - main.y0 + 1) * 0.08);
+    const touch = (c) => b.x + c.x0 <= frame.x + 1 || b.y + c.y0 <= frame.y + 1 || b.x + c.x1 >= frame.x + frame.w - 2 || b.y + c.y1 >= frame.y + frame.h - 2;
+    const keep = new Uint8Array(comps.length);
+    for (const c of comps) {
+      if (c === main) { keep[c.id] = 1; continue; }
+      const dx = Math.max(0, main.x0 - c.x1, c.x0 - main.x1), dy = Math.max(0, main.y0 - c.y1, c.y0 - main.y1);
+      keep[c.id] = !touch(c) && Math.hypot(dx, dy) <= gap && c.n < main.n * 0.5 ? 1 : 0;
+    }
+    const mask = new Uint8Array(w * h);
+    for (let p = 0; p < mask.length; p++) if (lab[p] >= 0 && keep[lab[p]]) mask[p] = 1;
+    const out = tighten({ ...b, mask });
+    out.main = { x: b.x + main.x0, y: b.y + main.y0, w: main.x1 - main.x0 + 1, h: main.y1 - main.y0 + 1 };
+    return out;
+  }
+
   /** Rahmen eines Blobs auf seinen Inhalt verkleinern */
   function tighten(b) {
     let x0 = b.w, y0 = b.h, x1 = -1, y1 = -1, n = 0;
@@ -675,5 +715,5 @@
     return out;
   }
 
-  root.Blobs = { keepLinked, tighten, unmix, findBlobs, findFrames, frameBlob, assign, assignByLook, render, pixelSize, blobImage, borderBg, orderRows };
+  root.Blobs = { mainOnly, keepLinked, tighten, unmix, findBlobs, findFrames, frameBlob, assign, assignByLook, render, pixelSize, blobImage, borderBg, orderRows };
 })(typeof window !== 'undefined' ? window : globalThis);

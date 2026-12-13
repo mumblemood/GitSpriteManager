@@ -70,7 +70,7 @@ Der Import öffnet im Vollbild (X oben rechts schließt, Scrollleiste rechts zum
 - **Freistellen (0–100):** kleiner schont die Figur (weniger Schatten- und Randabzug, auch hintergrundähnliche Farben bleiben), größer schneidet kräftiger.
 - **JPG-Randsäume (0–100):** Randpixel mit mehr als diesem Anteil Hintergrundfarbe werden transparent, die übrigen bekommen die reine Figurfarbe.
 
-Das Bild zeigt den Ausschnitt mit den Figuren und je Figur einen Rahmen mit dem Namen des Sprites. Rahmen antippen, verschieben oder an den grünen Punkten ziehen; die Figur wird neu freigestellt. Beim gewählten Rahmen: Zuordnung ändern, Höhe setzen, „Einpassen“ (Rahmen auf die Umrisse der Figur, auch wenn sie abgeschnitten war) und „Rahmen löschen“. Sprites ohne Figur stehen unter „Ohne Figur“: Knopf antippen, dann eine freie Figur antippen oder einen neuen Rahmen ziehen.
+Das Bild zeigt den Ausschnitt mit den Figuren und je Figur einen Rahmen mit dem Namen des Sprites. Rahmen antippen, verschieben oder an den grünen Punkten ziehen; die Figur wird neu freigestellt. Am gewählten Rahmen hängen zwei Symbole: Einpassen (Rahmen auf die Umrisse der Figur; angeschnittene Nachbarn fliegen raus, eine abgeschnittene Figur wird vervollständigt) und Löschen. Unter dem Bild: Zuordnung ändern und Höhe setzen. Zoomen mit zwei Fingern, Strg + Mausrad oder den Knöpfen oben rechts im Bild; mit einem Finger auf freier Fläche verschieben. Das Vollbild-Symbol zeigt nur das Bild bildschirmfüllend. Sprites ohne Figur stehen unter „Ohne Figur“: Knopf antippen, dann eine freie Figur antippen oder einen neuen Rahmen ziehen.
 
 ## Gemini-Gem
 

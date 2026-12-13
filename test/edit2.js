@@ -20,13 +20,13 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  let [hx,hy]=await at(b0.fx+b0.fw,b0.fy+b0.fh);let [tx,ty]=await at(b0.fx+b0.fw-40,b0.fy+b0.fh-60);
  await p.mouse.move(hx,hy);await p.mouse.down();await p.mouse.move(tx,ty,{steps:6});await p.mouse.up();await sleep(1500);
  console.log('cut',JSON.stringify(await blob(2)));
- await p.click('#imFit');await sleep(2500);console.log('fit',JSON.stringify(await blob(2)));
+ await p.click('#imFitBtn');await sleep(2500);console.log('fit',JSON.stringify(await blob(2)));
  // height override
  await p.$eval('#imSelH',e=>{e.value='40';e.dispatchEvent(new Event('change'))});await sleep(1500);console.log('h40',JSON.stringify(await blob(2)));
  // unassign then delete free frame
  const n0=await p.evaluate(()=>GSM.imData.blobs.length);
  await p.select('#imSelK','-1');await sleep(1200);
- await p.click('#imDel');await sleep(1200);
+ await p.click('#imDelBtn');await sleep(1200);
  console.log('deleted',n0,'->',await p.evaluate(()=>GSM.imData.blobs.length),await p.evaluate(()=>GSM.imData.assign.join(',')),await p.$eval('#imMissing',e=>e.innerText));
  // fixed height for all
  await p.select('#imSize','fest');await p.$eval('#imFixH',e=>{e.value='44';e.dispatchEvent(new Event('change'))});await sleep(1500);

@@ -3,7 +3,7 @@
 {
 'use strict';
 
-const VERSION = '2026-12-13d';
+const VERSION = '2026-12-13e';
 const META = 'sprites.meta.json';
 const META_FORMAT = 'gitspritemanager-meta/1';
 const SHEET_FORMAT = 'gitspritesheet/1';
@@ -731,7 +731,7 @@ async function buildImport() {
   const mode = $('imMode').value, free = mode !== 'raster';
   document.querySelectorAll('.only-raster').forEach((e) => (e.hidden = free));
   document.querySelectorAll('.only-free').forEach((e) => (e.hidden = !free));
-  if (imData.blobMode !== mode) { imData.blobs = null; imData.blobMode = mode; imData.sel = imData.pend = imData.view = null; }
+  if (imData.blobMode !== mode) { imData.blobs = null; imData.blobMode = mode; imData.sel = imData.pend = imData.view = imData.cam = null; }
   const warn = [...imData.warn];
   let sheet = raw;
   if (!free) {
@@ -887,12 +887,18 @@ async function buildImport() {
 }
 $('imGrow').onchange = () => buildImport();
 
+const ICON = {
+  expand: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+  shrink: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>',
+};
 // ---------- Rahmen bearbeiten ----------
 // Jede erkannte Figur hat einen Rahmen (fx, fy, fw, fh in Bildpixeln). Rahmen lassen sich verschieben und
 // an Kanten und Ecken ziehen; danach wird die Figur im neuen Rahmen neu freigestellt. Neue Rahmen gibt es
-// nur für Sprites, zu denen keine Figur gefunden wurde.
+// nur für Sprites, zu denen keine Figur gefunden wurde. Zoomen: zwei Finger, Strg + Mausrad oder die Knöpfe.
 let ed = null; // laufende Geste
+const ptrs = new Map(); // aktive Finger/Zeiger für Pinch-Zoom
 function framePad() { const r = imData.raw; return Math.max(2, Math.round(Math.min(r.width, r.height) / 100)); }
+function fitPad() { const r = imData.raw; return Math.max(2, Math.round(Math.min(r.width, r.height) / 250)); }
 function ensureFrames() {
   const { raw } = imData, p = framePad();
   for (const b of imData.blobs) if (b.fw == null) {
@@ -901,22 +907,60 @@ function ensureFrames() {
   }
 }
 const ownerOf = (j) => imData.assign.indexOf(j);
+const isFull = () => $('imStage').classList.contains('full');
+function contentView() {
+  const { raw } = imData;
+  let x0 = raw.width, y0 = raw.height, x1 = 0, y1 = 0;
+  for (const b of imData.blobs) { x0 = Math.min(x0, b.fx); y0 = Math.min(y0, b.fy); x1 = Math.max(x1, b.fx + b.fw); y1 = Math.max(y1, b.fy + b.fh); }
+  const m = Math.round(Math.max(raw.width, raw.height) * 0.04);
+  return x1 > x0 ? { x: Math.max(0, x0 - m), y: Math.max(0, y0 - m), w: Math.min(raw.width, x1 + m) - Math.max(0, x0 - m), h: Math.min(raw.height, y1 + m) - Math.max(0, y0 - m) } : { x: 0, y: 0, w: raw.width, h: raw.height };
+}
+// Kamera: s = Bildschirmpixel je Bildpixel, (x, y) = Bildpunkt oben links
+function clampCam() {
+  const c = imData.cam, cv = $('imCanvas'), { raw } = imData;
+  c.s = Math.min(c.s0 * 12, Math.max(c.s0, c.s));
+  const vw = cv.width / c.s, vh = cv.height / c.s;
+  const V = imData.view;
+  const minX = Math.min(V.x, raw.width - vw), maxX = Math.max(V.x + V.w - vw, 0);
+  const minY = Math.min(V.y, raw.height - vh), maxY = Math.max(V.y + V.h - vh, 0);
+  c.x = Math.min(Math.max(c.x, Math.min(minX, maxX)), Math.max(minX, maxX));
+  c.y = Math.min(Math.max(c.y, Math.min(minY, maxY)), Math.max(minY, maxY));
+}
+function resetCam() { imData.cam = null; drawManual(); }
+function zoomAt(factor, sx, sy) {
+  const c = imData.cam, ix = c.x + sx / c.s, iy = c.y + sy / c.s;
+  c.s *= factor; clampCam();
+  c.x = ix - sx / c.s; c.y = iy - sy / c.s; clampCam();
+  drawManual();
+}
 function drawManual() {
   const { raw, man } = imData;
   ensureFrames();
   if (imData.sel != null && imData.sel >= imData.blobs.length) imData.sel = null;
-  const cv = $('imCanvas'), box = cv.parentElement.parentElement;
-  // Ausschnitt nach Inhalt: alle Rahmen plus Rand
-  if (!imData.view) {
-    let x0 = raw.width, y0 = raw.height, x1 = 0, y1 = 0;
-    for (const b of imData.blobs) { x0 = Math.min(x0, b.fx); y0 = Math.min(y0, b.fy); x1 = Math.max(x1, b.fx + b.fw); y1 = Math.max(y1, b.fy + b.fh); }
-    const m = Math.round(Math.max(raw.width, raw.height) * 0.04);
-    imData.view = x1 > x0 ? { x: Math.max(0, x0 - m), y: Math.max(0, y0 - m), w: Math.min(raw.width, x1 + m) - Math.max(0, x0 - m), h: Math.min(raw.height, y1 + m) - Math.max(0, y0 - m) } : { x: 0, y: 0, w: raw.width, h: raw.height };
-  }
+  const cv = $('imCanvas'), stage = $('imStage');
+  if (!imData.view) imData.view = contentView();
   const V = imData.view;
-  const f = Math.min(4, (box.clientWidth || 700) / V.w, Math.max(320, innerHeight * 0.8) / V.h);
+  // Größe der Zeichenfläche: Inhalt in voller Breite, im Vollbild der ganze Bildschirm
+  let W, H;
+  if (isFull()) { W = stage.clientWidth || innerWidth; H = stage.clientHeight || innerHeight; }
+  else {
+    const bw = stage.parentElement.clientWidth || 700;
+    const s0 = Math.min(4, bw / V.w, Math.max(320, innerHeight * 0.8) / V.h);
+    W = Math.round(V.w * s0); H = Math.round(V.h * s0);
+  }
+  if (cv.width !== W || cv.height !== H || !imData.cam) {
+    cv.width = W; cv.height = H;
+    const s0 = Math.min(W / V.w, H / V.h);
+    const keep = imData.cam;
+    imData.cam = { s0, s: s0, x: V.x - (W / s0 - V.w) / 2, y: V.y - (H / s0 - V.h) / 2 };
+    if (keep && keep.s > keep.s0 * 1.01) { // Zoom beim Umbauen erhalten
+      const cx = keep.x + (W / keep.s) / 2, cy = keep.y + (H / keep.s) / 2, z = keep.s / keep.s0;
+      imData.cam.s = s0 * z; imData.cam.x = cx - W / imData.cam.s / 2; imData.cam.y = cy - H / imData.cam.s / 2;
+    }
+  }
+  clampCam();
+  const cam = imData.cam, f = cam.s;
   imData.cf = f;
-  cv.width = Math.round(V.w * f); cv.height = Math.round(V.h * f);
   if (!imData.rawCanvas) {
     const c = document.createElement('canvas'); c.width = raw.width; c.height = raw.height;
     c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(raw.data.buffer.slice(raw.data.byteOffset, raw.data.byteOffset + raw.data.byteLength)), raw.width, raw.height), 0, 0);
@@ -924,8 +968,9 @@ function drawManual() {
   }
   const g = cv.getContext('2d');
   g.imageSmoothingEnabled = false;
-  g.drawImage(imData.rawCanvas, V.x, V.y, V.w, V.h, 0, 0, cv.width, cv.height);
-  g.save(); g.translate(-V.x * f, -V.y * f);
+  g.fillStyle = '#14121c'; g.fillRect(0, 0, cv.width, cv.height);
+  g.save(); g.translate(-cam.x * f, -cam.y * f);
+  g.drawImage(imData.rawCanvas, 0, 0, raw.width * f, raw.height * f);
   g.font = '600 11px Inter, sans-serif';
   const draw = (j) => {
     const b = imData.blobs[j], o = ownerOf(j), sel = imData.sel === j;
@@ -936,16 +981,24 @@ function drawManual() {
     g.strokeRect(x + 0.5, y + 0.5, w, h);
     g.setLineDash([]);
     const label = o >= 0 ? baseOf(man.sprites[o].pfad).replace(/\.png$/i, '') : imData.pend != null ? 'antippen: zuordnen' : 'frei';
-    const tw = sel ? g.measureText(label).width + 8 : Math.min(g.measureText(label).width + 8, Math.max(w, 24)), ly = y - 15 < 0 ? y : y - 15;
+    const tw = sel ? g.measureText(label).width + 8 : Math.min(g.measureText(label).width + 8, Math.max(w, 24)), ly = y - 15 < cam.y * f ? y : y - 15;
     g.save(); g.beginPath(); g.rect(x, ly, tw, 15); g.clip();
     g.fillStyle = sel ? '#1d3b27ee' : '#14121cdd'; g.fillRect(x, ly, tw, 15);
     g.fillStyle = '#fff'; g.fillText(label, x + 4, ly + 11); g.restore();
-    if (sel) for (const [hx, hy] of handles(b)) { g.fillStyle = '#7ed99a'; g.fillRect(hx * f - 4, hy * f - 4, 8, 8); }
+    if (sel && !ed?.pinch) for (const [hx, hy] of handles(b)) { g.fillStyle = '#7ed99a'; g.fillRect(hx * f - 5, hy * f - 5, 10, 10); }
   };
   imData.blobs.forEach((_, j) => { if (j !== imData.sel) draw(j); });
   if (imData.sel != null) draw(imData.sel);
   if (ed?.kind === 'new') { g.strokeStyle = '#7ed99a'; g.lineWidth = 2; g.setLineDash([4, 3]); const r = normRect(ed); g.strokeRect(r.x * f, r.y * f, r.w * f, r.h * f); g.setLineDash([]); }
   g.restore();
+  // Symbole am gewählten Rahmen
+  const fb = $('imFrameBtns');
+  if (imData.sel != null && !ed) {
+    const b = imData.blobs[imData.sel], k = cv.getBoundingClientRect().width / cv.width || 1;
+    const left = Math.min(cv.width - 40, Math.max(0, (b.fx + b.fw - cam.x) * f + 6)) * k, top = Math.min(cv.height - 80, Math.max(0, (b.fy - cam.y) * f)) * k;
+    fb.style.left = left + 'px'; fb.style.top = top + 'px'; fb.hidden = false;
+  } else fb.hidden = true;
+  $('imZoomTxt').textContent = Math.round(cam.s / cam.s0 * 100) + ' %';
   drawSide();
 }
 function handles(b) {
@@ -966,19 +1019,12 @@ function drawSide() {
     : '<span>Alle Sprites haben eine Figur.</span>';
   $('imMissing').querySelectorAll('.chip').forEach((c) => (c.onclick = () => { imData.pend = imData.pend === +c.dataset.k ? null : +c.dataset.k; imData.sel = null; drawManual(); }));
   const j = imData.sel;
-  if (j == null) { $('imSel').innerHTML = '<span class="hint">Rahmen antippen, um ihn zu verschieben oder an den grünen Punkten zu vergrößern.</span>'; return; }
+  if (j == null) { $('imSel').innerHTML = '<span class="hint">Rahmen antippen, um ihn zu verschieben oder an den grünen Punkten zu vergrößern. Zoomen mit zwei Fingern oder Strg + Mausrad.</span>'; return; }
   const o = ownerOf(j);
   const th = o >= 0 ? targetH(man.sprites[o], o) : null;
   $('imSel').innerHTML = `<label for="imSelK">Figur gehört zu</label><select id="imSelK"><option value="-1">niemandem</option>${man.sprites.map((sp, k) => `<option value="${k}" ${k === o ? 'selected' : ''}>${esc(baseOf(sp.pfad))}</option>`).join('')}</select>`
-    + (o >= 0 ? `<label for="imSelH">Höhe</label><input type="number" id="imSelH" min="4" max="512" value="${th || ''}" placeholder="alt"><span class="hint">px</span>` : '')
-    + `<button type="button" id="imFit" title="Rahmen an die Umrisse der Figur anpassen">Einpassen</button><button type="button" id="imDel">Rahmen löschen</button>`;
+    + (o >= 0 ? `<label for="imSelH">Höhe</label><input type="number" id="imSelH" min="4" max="512" value="${th || ''}" placeholder="alt"><span class="hint">px</span>` : '');
   if ($('imSelH')) $('imSelH').onchange = () => { (imData.hOver ||= {})[o] = Math.max(4, Math.round(+$('imSelH').value)) || null; buildImport(); };
-  $('imDel').onclick = () => {
-    imData.blobs.splice(j, 1); imData.blobUrls.splice(j, 1);
-    imData.assign = imData.assign.map((a) => (a === j ? -1 : a > j ? a - 1 : a));
-    imData.sel = null; buildImport();
-  };
-  $('imFit').onclick = () => fitFrame(j);
   $('imSelK').onchange = () => {
     const v = +$('imSelK').value;
     imData.assign.forEach((b, k) => { if (b === j) imData.assign[k] = -1; });
@@ -986,23 +1032,30 @@ function drawSide() {
     buildImport();
   };
 }
-// Rahmen auf die Umrisse der Figur bringen. Ist die Figur am Rahmen abgeschnitten, wird dort gesucht, wie weit sie reicht.
+function deleteFrame(j) {
+  imData.blobs.splice(j, 1); imData.blobUrls.splice(j, 1);
+  imData.assign = imData.assign.map((a) => (a === j ? -1 : a > j ? a - 1 : a));
+  imData.sel = null; buildImport();
+}
+// Rahmen auf die Umrisse der Figur bringen: Nachbarteile am Rand verwerfen; ist die Figur selbst
+// angeschnitten, den Rahmen dort erweitern, bis sie ganz drin ist.
 async function fitFrame(j) {
   const { raw } = imData;
   let b = imData.blobs[j];
-  for (let it = 0; it < 4; it++) {
+  for (let it = 0; it < 6; it++) {
     const t = { l: b.x <= b.fx + 1, r: b.x + b.w >= b.fx + b.fw - 1, o: b.y <= b.fy + 1, u: b.y + b.h >= b.fy + b.fh - 1 };
     if (!t.l && !t.r && !t.o && !t.u) break;
-    const gx = Math.round(b.w * 0.3) + 4, gy = Math.round(b.h * 0.3) + 4;
+    const gx = Math.round(b.w * 0.25) + 4, gy = Math.round(b.h * 0.25) + 4;
     const x0 = Math.max(0, b.fx - (t.l ? gx : 0)), y0 = Math.max(0, b.fy - (t.o ? gy : 0));
     const x1 = Math.min(raw.width, b.fx + b.fw + (t.r ? gx : 0)), y1 = Math.min(raw.height, b.fy + b.fh + (t.u ? gy : 0));
-    if (x1 - x0 === b.fw && y1 - y0 === b.fh) break;
+    if (x1 - x0 === b.fw && y1 - y0 === b.fh) break; // Bildrand erreicht
     if (await refreeze(j, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, true) === false) break;
     b = imData.blobs[j];
   }
-  const p = framePad();
+  const p = fitPad();
   Object.assign(b, { fx: Math.max(0, b.x - p), fy: Math.max(0, b.y - p) });
   b.fw = Math.min(raw.width, b.x + b.w + p) - b.fx; b.fh = Math.min(raw.height, b.y + b.h + p) - b.fy;
+  b.manual = true;
   await buildImport();
 }
 async function refreeze(j, rect, keep) {
@@ -1011,8 +1064,10 @@ async function refreeze(j, rect, keep) {
   r.w = Math.min(raw.width, rect.x + rect.w) - r.x; r.h = Math.min(raw.height, rect.y + rect.h) - r.y;
   if (r.w < 4 || r.h < 4) return false;
   let b = Blobs.frameBlob(raw, r, imData.bgc, imData.guide, cutK());
-  // beim Neu-Freistellen nur die Teile behalten, die zur bisherigen Figur gehören (keine Nachbarn im Rahmen)
+  // beim Neu-Freistellen nur die Teile behalten, die zur bisherigen Figur gehören
   if (keep && j != null && b.n) b = Blobs.keepLinked(b, imData.blobs[j]);
+  // angeschnittene Nachbarn im Rahmen verwerfen
+  if (b.n) b = Blobs.mainOnly(b, r);
   if (!b.n) { if (!keep) status('In diesem Rahmen ist keine Figur (nur Hintergrund).', 'err', 5000); return false; }
   Object.assign(b, { fx: r.x, fy: r.y, fw: r.w, fh: r.h, manual: keep ? imData.blobs[j].manual : true });
   if (j != null && imData.blobs[j].frameH) b.frameH = imData.blobs[j].frameH;
@@ -1022,10 +1077,22 @@ async function refreeze(j, rect, keep) {
 }
 {
   const cv = $('imCanvas');
-  const pos = (e) => { const r = cv.getBoundingClientRect(), f = imData.cf, V = imData.view; return [(e.clientX - r.left) * cv.width / r.width / f + V.x, (e.clientY - r.top) * cv.height / r.height / f + V.y]; };
-  const hitR = (e) => (e.pointerType === 'touch' ? 16 : 9) / imData.cf * (cv.width / cv.getBoundingClientRect().width);
+  const scr = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+  const pos = (e) => { const [sx, sy] = scr(e), c = imData.cam; return [sx / c.s + c.x, sy / c.s + c.y]; };
+  const hitR = (e) => (e.pointerType === 'touch' ? 18 : 9) / imData.cf * (cv.width / cv.getBoundingClientRect().width);
+  const pinchInfo = () => { const [a, b] = [...ptrs.values()]; return { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2 }; };
   cv.addEventListener('pointerdown', (e) => {
     if (!imData?.raw || !imData.blobs) return;
+    try { cv.setPointerCapture(e.pointerId); } catch {}
+    e.preventDefault();
+    ptrs.set(e.pointerId, scr(e));
+    if (ptrs.size === 2) { // zweiter Finger: laufende Geste abbrechen, Pinch beginnen
+      if (ed?.start) Object.assign(imData.blobs[ed.j], ed.start);
+      const p = pinchInfo(), c = imData.cam;
+      ed = { pinch: true, d0: p.d, mx0: p.mx, my0: p.my, s0: c.s, ix: c.x + p.mx / c.s, iy: c.y + p.my / c.s };
+      drawManual(); return;
+    }
+    if (ptrs.size > 2) return;
     const [x, y] = pos(e), R = hitR(e);
     const inside = (b) => x >= b.fx && x <= b.fx + b.fw && y >= b.fy && y <= b.fy + b.fh;
     let hit = null;
@@ -1036,30 +1103,39 @@ async function refreeze(j, rect, keep) {
       else if (inside(b)) hit = { kind: 'move', j: imData.sel };
     }
     if (!hit) {
-      // kleinster Rahmen unter dem Finger
       const js = imData.blobs.map((b, j) => j).filter((j) => inside(imData.blobs[j])).sort((a, c) => imData.blobs[a].fw * imData.blobs[a].fh - imData.blobs[c].fw * imData.blobs[c].fh);
       if (js.length) {
         const j = js[0];
-        if (imData.pend != null && ownerOf(j) < 0) { // fehlendes Sprite einer freien Figur zuordnen
-          imData.assign[imData.pend] = j; imData.pend = null; imData.sel = j; buildImport(); return;
-        }
+        if (imData.pend != null && ownerOf(j) < 0) { imData.assign[imData.pend] = j; imData.pend = null; imData.sel = j; ptrs.clear(); buildImport(); return; }
         imData.sel = j; hit = { kind: 'move', j };
       } else if (imData.pend != null) hit = { kind: 'new' };
-      else { imData.sel = null; drawManual(); return; }
+      else hit = { kind: 'pan', cx: imData.cam.x, cy: imData.cam.y, ssx: scr(e)[0], ssy: scr(e)[1] };
     }
     const b = hit.j != null ? imData.blobs[hit.j] : null;
     ed = { ...hit, sx: x, sy: y, x0: x, y0: y, x1: x, y1: y, start: b && { fx: b.fx, fy: b.fy, fw: b.fw, fh: b.fh }, moved: false };
-    cv.setPointerCapture(e.pointerId); e.preventDefault();
     drawManual();
   });
   cv.addEventListener('pointermove', (e) => {
-    const [x, y] = imData?.raw ? pos(e) : [0, 0];
-    if (!ed) { // Mauszeiger passend zur Stelle
+    if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, scr(e));
+    if (ed?.pinch) {
+      if (ptrs.size < 2) return;
+      const p = pinchInfo(), c = imData.cam;
+      c.s = ed.s0 * p.d / ed.d0; clampCam();
+      c.x = ed.ix - p.mx / c.s; c.y = ed.iy - p.my / c.s; clampCam();
+      drawManual(); return;
+    }
+    const [x, y] = imData?.raw && imData.cam ? pos(e) : [0, 0];
+    if (!ed) {
       if (imData?.sel != null && e.pointerType === 'mouse') {
         const R = hitR(e), h = handles(imData.blobs[imData.sel]).find(([hx, hy]) => Math.abs(hx - x) <= R && Math.abs(hy - y) <= R);
         cv.style.cursor = h ? h[2] + '-resize' : 'default';
       } else cv.style.cursor = imData?.pend != null ? 'crosshair' : 'default';
       return;
+    }
+    if (ed.kind === 'pan') {
+      const [sx, sy] = scr(e), c = imData.cam;
+      if (Math.abs(sx - ed.ssx) + Math.abs(sy - ed.ssy) > 3) ed.moved = true;
+      c.x = ed.cx - (sx - ed.ssx) / c.s; c.y = ed.cy - (sy - ed.ssy) / c.s; clampCam(); drawManual(); return;
     }
     ed.x1 = x; ed.y1 = y;
     const dx = x - ed.sx, dy = y - ed.sy;
@@ -1078,9 +1154,12 @@ async function refreeze(j, rect, keep) {
     }
     drawManual();
   });
-  const end = async (cancel) => {
+  const end = async (e, cancel) => {
+    ptrs.delete(e.pointerId);
     if (!ed) return;
+    if (ed.pinch) { if (ptrs.size === 0) { ed = null; drawManual(); } return; }
     const g = ed; ed = null;
+    if (g.kind === 'pan') { if (!g.moved) imData.sel = null; drawManual(); return; }
     if (g.kind === 'new') {
       const r = normRect(g);
       if (!cancel && r.w >= 4 && r.h >= 4) {
@@ -1095,8 +1174,32 @@ async function refreeze(j, rect, keep) {
     if (ok === false) Object.assign(b, g.start);
     await buildImport();
   };
-  cv.addEventListener('pointerup', () => end(false));
-  cv.addEventListener('pointercancel', () => end(true));
+  cv.addEventListener('pointerup', (e) => end(e, false));
+  cv.addEventListener('pointercancel', (e) => end(e, true));
+  cv.addEventListener('wheel', (e) => {
+    if (!imData?.cam || !(e.ctrlKey || e.metaKey || isFull())) return; // Strg + Rad (Trackpad-Pinch), im Vollbild immer
+    e.preventDefault();
+    const [sx, sy] = scr(e);
+    zoomAt(Math.exp(-e.deltaY * 0.0025), sx, sy);
+  }, { passive: false });
+  const mid = () => [cv.width / 2, cv.height / 2];
+  $('imZoomIn').onclick = () => zoomAt(1.5, ...mid());
+  $('imZoomOut').onclick = () => zoomAt(1 / 1.5, ...mid());
+  $('imZoomReset').onclick = () => resetCam();
+  $('imFull').onclick = async () => {
+    const st = $('imStage'), on = !isFull();
+    st.classList.toggle('full', on);
+    $('imFull').innerHTML = on ? ICON.shrink : ICON.expand;
+    $('imFull').title = on ? 'Vollbild verlassen' : 'Vollbild';
+    try { if (on && st.requestFullscreen) await st.requestFullscreen(); else if (!on && document.fullscreenElement) await document.exitFullscreen(); } catch {}
+    imData.cam = null; drawManual();
+  };
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && isFull()) { $('imStage').classList.remove('full'); $('imFull').innerHTML = ICON.expand; }
+    if (imData?.blobs && $('dlgImport').open) { imData.cam = null; drawManual(); }
+  });
+  $('imFitBtn').onclick = () => imData.sel != null && fitFrame(imData.sel);
+  $('imDelBtn').onclick = () => imData.sel != null && deleteFrame(imData.sel);
 }
 $('imClean').onchange = () => buildImport();
 function sliderText() {

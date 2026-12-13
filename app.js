@@ -3,7 +3,7 @@
 {
 'use strict';
 
-const VERSION = '2026-12-13f';
+const VERSION = '2026-12-13g';
 const META = 'sprites.meta.json';
 const META_FORMAT = 'gitspritemanager-meta/1';
 const SHEET_FORMAT = 'gitspritesheet/1';
@@ -715,8 +715,95 @@ function importDesc(sp) {
   };
 }
 
-// Freistell-Stärke aus dem Schieber (0–100, 50 = normal)
-const cutK = () => +$('imCutVal').value / 50;
+// ---------- Regler: global und pro Figur ----------
+// Jeder Regler hat einen allgemeinen Wert (gespeichert) und optional einen eigenen Wert je Figur (b.set).
+// Grau = unverändert (global: Standardwert, Figur: übernimmt den allgemeinen Wert). Bezeichnung antippen = zurücksetzen.
+const nColors = (v) => Math.max(2, Math.round(2 ** (1 + 5 * v / 100)));
+const SETS = [
+  { g: 'Freistellen', id: 'cut', label: 'Freistellen', def: 50, txt: (v) => (v < 35 ? 'schont die Figur' : v > 65 ? 'schneidet kräftig' : 'normal') },
+  { g: 'Freistellen', id: 'unmix', label: 'JPG-Randsäume', def: 35, txt: (v) => (v >= 100 ? 'nur Farbe reinigen' : `ab ${v} % Hintergrund transparent`) },
+  { g: 'Farbe', id: 'colors', label: 'Farbanzahl', def: 80, txt: (v) => `${nColors(v)} Farben` },
+  { g: 'Farbe', id: 'bright', label: 'Helligkeit', def: 50, txt: (v) => (v === 50 ? 'neutral' : (v > 50 ? '+' : '') + (v - 50) * 2 + ' %') },
+  { g: 'Farbe', id: 'contrast', label: 'Kontrast', def: 50, txt: (v) => (v === 50 ? 'neutral' : (v > 50 ? '+' : '') + (v - 50) * 2 + ' %') },
+  { g: 'Farbe', id: 'sat', label: 'Sättigung', def: 50, txt: (v) => (v === 0 ? 'grau' : v === 50 ? 'neutral' : (v > 50 ? '+' : '') + (v - 50) * 2 + ' %') },
+  { g: 'Farbe', id: 'outline', label: 'Umriss', def: 0, txt: (v) => (v === 0 ? 'aus' : v < 40 ? 'Nachbarfarbe abgedunkelt' : v < 90 ? 'dunkel' : 'fast schwarz') },
+  { g: 'Einpassen', id: 'fitTol', label: 'Toleranz', def: 50, txt: (v) => (v < 35 ? 'schont die Figur' : v > 65 ? 'schneidet kräftig' : 'normal') },
+  { g: 'Einpassen', id: 'fitParts', label: 'Kleine Teile', def: 50, txt: (v) => (v === 0 ? 'nur Hauptteil' : v < 35 ? 'sehr nahe Teile' : v > 65 ? 'auch entfernte Teile' : 'nahe Teile') },
+  { g: 'Einpassen', id: 'fitPad', label: 'Abstand', def: 15, txt: (v) => fitPadPx(v) + ' px' },
+];
+const SET = Object.fromEntries(SETS.map((d) => [d.id, d]));
+const G = (() => { let o = {}; try { o = JSON.parse(localStorage.getItem('gsm.set') || '{}'); } catch {} return Object.fromEntries(SETS.map((d) => [d.id, o[d.id] ?? d.def])); })();
+const saveG = () => { try { localStorage.setItem('gsm.set', JSON.stringify(G)); } catch {} };
+const eff = (b, id) => b?.set?.[id] ?? G[id];
+const cutK = (b) => eff(b, 'cut') / 50;
+function fitPadPx(v) { const r = imData?.raw || { width: 900, height: 900 }; return Math.round(Math.max(r.width, r.height) * 0.03 * v / 100); }
+const fitPad = (b) => fitPadPx(eff(b, 'fitPad'));
+const fitK = (b) => eff(b, 'fitTol') / 50;
+const fitParts = (b) => { const v = eff(b, 'fitParts') / 100; return { gap: 0.25 * v * v + 0.06 * v, part: v >= 1 ? 1 : 0.1 + 0.8 * v }; };
+// Darstellungsoptionen für ein Sprite aus den (Figur-)Reglern
+function renderOpt(b) {
+  const o = eff(b, 'outline');
+  return {
+    unmix: eff(b, 'unmix') / 100, cover: 0.25 + 0.5 * (eff(b, 'cut') / 100), nearBg: 100 * cutK(b), colors: nColors(eff(b, 'colors')),
+    adjust: { bright: (eff(b, 'bright') - 50) * 2.4, contrast: (eff(b, 'contrast') / 50) ** 1.3, sat: eff(b, 'sat') / 50 },
+    outline: o > 0 ? [20, 12, 28] : null, outlineMix: 0.3 + 0.7 * o / 100,
+  };
+}
+// Einen Regler bauen. scope: 'g' (allgemein) oder Blob-Index
+function sliderRow(d, scope) {
+  const el = document.createElement('div');
+  el.className = 'srow'; el.dataset.id = d.id;
+  el.innerHTML = `<button type="button" class="slabel" title="Antippen: ${scope === 'g' ? 'Standardwert' : 'allgemeinen Wert'} übernehmen">${esc(d.label)}</button><span class="sval"></span><input type="range" min="0" max="100" step="5" aria-label="${esc(d.label)}">`;
+  const inp = el.querySelector('input');
+  const cur = () => (scope === 'g' ? G[d.id] : eff(imData.blobs[scope], d.id));
+  const changed = () => (scope === 'g' ? G[d.id] !== d.def : imData.blobs[scope]?.set?.[d.id] != null);
+  el.refresh = () => { const v = cur(); if (document.activeElement !== inp) inp.value = v; el.querySelector('.sval').textContent = d.txt(+inp.value); el.classList.toggle('grey', !changed()); };
+  let t = null;
+  const apply = (v) => {
+    if (scope === 'g') { G[d.id] = v; saveG(); }
+    else { const b = imData.blobs[scope]; b.set ||= {}; if (v == null) delete b.set[d.id]; else b.set[d.id] = v; }
+    el.refresh();
+    clearTimeout(t); t = setTimeout(() => settingChanged(d.id, scope), 150);
+  };
+  inp.oninput = () => apply(+inp.value);
+  el.querySelector('.slabel').onclick = () => { if (scope === 'g') apply(d.def); else apply(null); inp.value = cur(); el.refresh(); };
+  el.refresh();
+  return el;
+}
+function sliderGroups(scope) {
+  const box = document.createElement('div');
+  box.className = 'sgroups';
+  for (const g of [...new Set(SETS.map((d) => d.g))]) {
+    const fs = document.createElement('div');
+    fs.className = 'sgroup';
+    fs.innerHTML = `<div class="sgh">${esc(g)}</div>`;
+    for (const d of SETS.filter((d) => d.g === g)) fs.appendChild(sliderRow(d, scope));
+    box.appendChild(fs);
+  }
+  return box;
+}
+const refreshSliders = () => document.querySelectorAll('#dlgImport .srow').forEach((el) => el.refresh?.());
+let setBusy = false, setAgain = null;
+async function settingChanged(id, scope) {
+  if (!imData?.blobs && $('imMode').value !== 'raster') return;
+  if (setBusy) { setAgain = [id, scope]; return; }
+  setBusy = true;
+  try {
+    if (imData?.blobs && $('imMode').value !== 'raster') {
+      const js = scope === 'g' ? imData.blobs.map((_, j) => j) : [scope];
+      if (id === 'cut') { // neu freistellen, Rahmen bleiben
+        ensureFrames();
+        for (const j of js) { const b = imData.blobs[j]; if (scope === 'g' && b.set?.cut != null) continue; await refreeze(j, { x: b.fx, y: b.fy, w: b.fw, h: b.fh }, true); }
+      } else if (id.startsWith('fit')) { // neu einpassen, wo schon eingepasst wurde (oder beim gewählten Rahmen)
+        for (const j of js) { const b = imData.blobs[j]; if (scope === 'g' && (b.set?.[id] != null || !b.fitBase)) continue; await fitFrame(j, true); }
+      }
+    }
+    await buildImport();
+  } finally {
+    setBusy = false;
+    if (setAgain) { const a = setAgain; setAgain = null; settingChanged(...a); }
+  }
+}
 // Zielhöhe eines Sprites: von Hand > feste Höhe > Manifest/Größentabelle; null = wie das alte Sprite
 function targetH(sp, k) {
   const o = imData.hOver?.[k];
@@ -763,7 +850,7 @@ async function buildImport() {
       }
     }
     if (!imData.blobs) {
-      const fb = Blobs.findBlobs(raw, { bg: bgc || undefined, guide, expect: man.sprites.length, k: cutK() });
+      const fb = Blobs.findBlobs(raw, { bg: bgc || undefined, guide, expect: man.sprites.length, k: cutK(null) });
       imData.blobs = fb.blobs;
       // Bildmodelle ordnen Figuren gern neu an: nach Aussehen (und Reihenfolge) zuordnen
       const origs = await Promise.all(man.sprites.map(async (sp) => {
@@ -781,9 +868,8 @@ async function buildImport() {
     warn.unshift((imData.frameNote ? imData.frameNote + ' ' : '') + `${imData.blobs.length} ${what} erkannt, ${man.sprites.length} Sprites im Manifest` + (imData.blobs.length - used.size ? `, ${imData.blobs.length - used.size} ohne Zuordnung` : '') + '. Bitte im Bild prüfen: Rahmen lassen sich verschieben und vergrößern.');
   }
   const grow = $('imGrow').checked, clean = $('imClean').checked;
-  const fopt = { size: $('imSize').value, palette: $('imPal').value, colors: 32, outline: $('imOutline').checked ? [20, 12, 28] : null, bg: man.raster?.hintergrund ? hexRgb(man.raster.hintergrund) : null,
-    unmix: +$('imUnmixVal').value / 100, unmixBg: imData.bgc?.rgb || null, cover: 0.25 + 0.5 * (+$('imCutVal').value / 100), nearBg: 100 * cutK() };
-  sliderText();
+  const fopt0 = { size: $('imSize').value, palette: $('imPal').value, bg: man.raster?.hintergrund ? hexRgb(man.raster.hintergrund) : null, unmixBg: imData.bgc?.rgb || null };
+  refreshSliders();
   const rows = [];
   for (const [k, sp] of man.sprites.entries()) {
     const r = { path: sp.pfad, notes: [], k };
@@ -799,6 +885,7 @@ async function buildImport() {
         r.blob = bi;
         if (bi >= 0) {
           const b = imData.blobs[bi];
+          const fopt = { ...fopt0, ...renderOpt(b) };
           const th = targetH(sp, k);
           if (th) r.img = Blobs.render(raw, b, before, { ...fopt, scale: th / b.h, trim: true });
           else if (fopt.size === 'ziel' && b.frameH && sp.ziel) r.img = Blobs.render(raw, b, before, { ...fopt, scale: sp.ziel.hoehe / b.frameH, trim: true });
@@ -899,11 +986,7 @@ const ICON = {
 let ed = null; // laufende Geste
 const ptrs = new Map(); // aktive Finger/Zeiger für Pinch-Zoom
 function framePad() { const r = imData.raw; return Math.max(2, Math.round(Math.min(r.width, r.height) / 100)); }
-// Einpass-Regler (0–100): Toleranz, kleine Teile, Abstand
-const fitVal = (id) => +$(id).value;
-function fitPad() { const r = imData?.raw || { width: 900, height: 900 }; return Math.round(Math.max(r.width, r.height) * 0.03 * fitVal('fpPad') / 100); }
-const fitK = () => fitVal('fpTol') / 50;
-const fitParts = () => { const v = fitVal('fpParts') / 100; return { gap: 0.25 * v * v + 0.06 * v, part: v >= 1 ? 1 : 0.1 + 0.8 * v }; };
+
 function ensureFrames() {
   const { raw } = imData, p = framePad();
   for (const b of imData.blobs) if (b.fw == null) {
@@ -1003,8 +1086,9 @@ function drawManual() {
     const left = Math.min(cv.width - 40, Math.max(0, (b.fx + b.fw - cam.x) * f + 6)) * k, top = Math.min(cv.height - 80, Math.max(0, (b.fy - cam.y) * f)) * k;
     fb.style.left = left + 'px'; fb.style.top = top + 'px'; fb.hidden = false;
   } else fb.hidden = true;
-  const fpOn = imData.fitOpen != null && imData.fitOpen === imData.sel && !ed;
+  const fpOn = imData.sel != null && !ed?.pinch;
   $('imFitPanel').hidden = !fpOn;
+  if (fpOn) buildPanel(imData.sel);
   if (fpOn) { // Panel auf die Seite, wo der Rahmen nicht ist
     const b = imData.blobs[imData.sel], left = (b.fx + b.fw / 2 - cam.x) * f < cv.width / 2;
     $('imFitPanel').style.left = left ? 'auto' : '8px'; $('imFitPanel').style.right = left ? '8px' : 'auto';
@@ -1033,19 +1117,32 @@ function drawSide() {
       + (imData.pend != null ? `<span class="hint">Jetzt eine freie Figur antippen oder im Bild einen Rahmen um die Figur ziehen.</span>` : '')
     : '<span>Alle Sprites haben eine Figur.</span>';
   $('imMissing').querySelectorAll('.chip').forEach((c) => (c.onclick = () => { imData.pend = imData.pend === +c.dataset.k ? null : +c.dataset.k; imData.sel = null; drawManual(); }));
-  const j = imData.sel;
-  if (j == null) { $('imSel').innerHTML = '<span class="hint">Rahmen antippen, um ihn zu verschieben oder an den grünen Punkten zu vergrößern. Zoomen mit zwei Fingern oder Strg + Mausrad.</span>'; return; }
-  const o = ownerOf(j);
-  const th = o >= 0 ? targetH(man.sprites[o], o) : null;
-  $('imSel').innerHTML = `<label for="imSelK">Figur gehört zu</label><select id="imSelK"><option value="-1">niemandem</option>${man.sprites.map((sp, k) => `<option value="${k}" ${k === o ? 'selected' : ''}>${esc(baseOf(sp.pfad))}</option>`).join('')}</select>`
-    + (o >= 0 ? `<label for="imSelH">Höhe</label><input type="number" id="imSelH" min="4" max="512" value="${th || ''}" placeholder="alt"><span class="hint">px</span>` : '');
-  if ($('imSelH')) $('imSelH').onchange = () => { (imData.hOver ||= {})[o] = Math.max(4, Math.round(+$('imSelH').value)) || null; buildImport(); };
-  $('imSelK').onchange = () => {
-    const v = +$('imSelK').value;
-    imData.assign.forEach((b, k) => { if (b === j) imData.assign[k] = -1; });
-    if (v >= 0) imData.assign[v] = j;
-    buildImport();
-  };
+  $('imHint').hidden = imData.sel != null;
+}
+// Bereich der gewählten Figur: Vorschau, Zuordnung, Höhe und eigene Regler
+function buildPanel(j) {
+  const { man } = imData;
+  const o = ownerOf(j), key = j + ':' + o;
+  const body = $('fpBody');
+  if (imData.panelKey !== key) {
+    imData.panelKey = key;
+    const th = o >= 0 ? targetH(man.sprites[o], o) : null;
+    body.innerHTML = `<div class="fpprev check" id="fpPrev"></div>
+      <div class="fprow"><label for="imSelK">Figur gehört zu</label><select id="imSelK"><option value="-1">niemandem</option>${man.sprites.map((sp, k) => `<option value="${k}" ${k === o ? 'selected' : ''}>${esc(baseOf(sp.pfad))}</option>`).join('')}</select></div>
+      ${o >= 0 ? `<div class="fprow"><label for="imSelH">Höhe</label><input type="number" id="imSelH" min="4" max="512" value="${th || ''}" placeholder="alt"><span class="hint">px</span></div>` : ''}
+      <p class="hint">Eigene Werte nur für diese Figur. Grau = allgemeiner Wert, Bezeichnung antippen = zurück zum allgemeinen Wert.</p>`;
+    body.appendChild(sliderGroups(j));
+    $('fpTitle').textContent = o >= 0 ? baseOf(man.sprites[o].pfad) : 'Freie Figur';
+    if ($('imSelH')) $('imSelH').onchange = () => { (imData.hOver ||= {})[o] = Math.max(4, Math.round(+$('imSelH').value)) || null; buildImport(); };
+    $('imSelK').onchange = () => {
+      const v = +$('imSelK').value;
+      imData.assign.forEach((b, k) => { if (b === j) imData.assign[k] = -1; });
+      if (v >= 0) imData.assign[v] = j;
+      buildImport();
+    };
+  } else body.querySelectorAll('.srow').forEach((el) => el.refresh?.());
+  const a = imData.afterUrl?.get(o);
+  $('fpPrev').innerHTML = a?.url ? `<img class="px" src="${a.url}" alt="Vorschau" style="height:${Math.min(160, a.img.height * 3)}px"><span>${a.img.width} × ${a.img.height} px</span>` : '<span class="hint">Freie Figur: erst einem Sprite zuordnen</span>';
 }
 function deleteFrame(j) {
   imData.blobs.splice(j, 1); imData.blobUrls.splice(j, 1);
@@ -1054,7 +1151,7 @@ function deleteFrame(j) {
 }
 // Rahmen auf die Umrisse der Figur bringen: Nachbarteile am Rand verwerfen; ist die Figur selbst
 // angeschnitten, den Rahmen dort erweitern, bis sie ganz drin ist.
-async function fitFrame(j) {
+async function fitFrame(j, quiet) {
   const { raw } = imData;
   let b = imData.blobs[j];
   // Ausgangsrahmen merken: Regler-Änderungen passen immer wieder von hier aus ein
@@ -1072,27 +1169,28 @@ async function fitFrame(j) {
     if (await refreeze(j, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, true, true) === false) break;
     b = imData.blobs[j];
   }
-  const p = fitPad();
+  const p = fitPad(b);
   Object.assign(b, { fx: Math.max(0, b.x - p), fy: Math.max(0, b.y - p) });
   b.fw = Math.min(raw.width, b.x + b.w + p) - b.fx; b.fh = Math.min(raw.height, b.y + b.h + p) - b.fy;
   b.manual = true;
-  imData.fitOpen = j;
-  await buildImport();
+  if (!quiet) await buildImport();
 }
 async function refreeze(j, rect, keep, fit) {
   const { raw } = imData;
   const r = { x: Math.max(0, rect.x), y: Math.max(0, rect.y) };
   r.w = Math.min(raw.width, rect.x + rect.w) - r.x; r.h = Math.min(raw.height, rect.y + rect.h) - r.y;
   if (r.w < 4 || r.h < 4) return false;
-  let b = Blobs.frameBlob(raw, r, imData.bgc, imData.guide, fit ? fitK() : cutK());
+  const ob = j != null ? imData.blobs[j] : null;
+  let b = Blobs.frameBlob(raw, r, imData.bgc, imData.guide, fit ? fitK(ob) : cutK(ob));
   // beim Neu-Freistellen nur die Teile behalten, die zur bisherigen Figur gehören
   if (keep && j != null && b.n && !fit) b = Blobs.keepLinked(b, imData.blobs[j]);
   // angeschnittene Nachbarn im Rahmen verwerfen
-  if (b.n) b = Blobs.mainOnly(b, r, fit ? fitParts() : {});
+  if (b.n) b = Blobs.mainOnly(b, r, fit ? fitParts(ob) : {});
   if (!b.n) { if (!keep) status('In diesem Rahmen ist keine Figur (nur Hintergrund).', 'err', 5000); return false; }
   Object.assign(b, { fx: r.x, fy: r.y, fw: r.w, fh: r.h, manual: keep ? imData.blobs[j].manual : true });
   if (j != null && imData.blobs[j].frameH) b.frameH = imData.blobs[j].frameH;
   if (j != null && keep && imData.blobs[j].fitBase) b.fitBase = imData.blobs[j].fitBase;
+  if (j != null && imData.blobs[j].set) b.set = imData.blobs[j].set; // Figur-Regler bleiben
   const url = await imgUrl(Blobs.blobImage(raw, b));
   if (j == null) { imData.blobs.push(b); imData.blobUrls.push(url); return imData.blobs.length - 1; }
   imData.blobs[j] = b; imData.blobUrls[j] = url; return j;
@@ -1192,7 +1290,6 @@ async function refreeze(j, rect, keep, fit) {
     }
     const b = imData.blobs[g.j];
     if (cancel || !g.moved) { Object.assign(b, g.start); drawManual(); return; }
-    imData.fitOpen = null;
     const ok = await refreeze(g.j, { x: b.fx, y: b.fy, w: b.fw, h: b.fh });
     if (ok === false) Object.assign(b, g.start);
     await buildImport();
@@ -1222,53 +1319,13 @@ async function refreeze(j, rect, keep, fit) {
     if (imData?.blobs && $('dlgImport').open) { imData.cam = null; drawManual(); }
   });
   $('imFitBtn').onclick = () => imData.sel != null && fitFrame(imData.sel);
-  let fitTimer = null, fitBusy = false;
-  const fitText = () => {
-    const t = fitVal('fpTol'), q = fitVal('fpParts');
-    $('fpTolTxt').textContent = t < 35 ? 'schont die Figur' : t > 65 ? 'schneidet kräftig' : 'normal';
-    $('fpPartsTxt').textContent = q === 0 ? 'nur das Hauptteil' : q < 35 ? 'nur sehr nahe Teile' : q > 65 ? 'auch weiter entfernte Teile' : 'nahe Teile (Schwertspitze, Feder)';
-    $('fpPadTxt').textContent = fitPad() + ' px';
-  };
-  for (const id of ['fpTol', 'fpParts', 'fpPad']) {
-    try { const v = localStorage.getItem('gsm.' + id); if (v != null) $(id).value = v; } catch {}
-    $(id).oninput = () => {
-      fitText();
-      clearTimeout(fitTimer);
-      fitTimer = setTimeout(async () => {
-        try { localStorage.setItem('gsm.' + id, $(id).value); } catch {}
-        if (fitBusy || imData?.fitOpen == null) return;
-        fitBusy = true; try { await fitFrame(imData.fitOpen); } finally { fitBusy = false; }
-      }, 120);
-    };
-  }
-  $('fpClose').onclick = () => { imData.fitOpen = null; drawManual(); };
-  fitText();
+
   $('imDelBtn').onclick = () => imData.sel != null && deleteFrame(imData.sel);
+  $('fpClose').onclick = () => { imData.sel = null; drawManual(); };
 }
 $('imClean').onchange = () => buildImport();
-function sliderText() {
-  const u = +$('imUnmixVal').value, c = +$('imCutVal').value;
-  $('imUnmixTxt').textContent = u >= 100 ? '100 %: kein Randpixel wird entfernt, nur die Farbe gereinigt' : `Randpixel mit mehr als ${u} % Hintergrundfarbe werden transparent`;
-  $('imCutTxt').textContent = c < 35 ? `${c}: schont die Figur, lässt eher Hintergrund stehen` : c > 65 ? `${c}: schneidet kräftig, entfernt auch hintergrundähnliche Farben` : `${c}: normal`;
-}
-for (const id of ['imUnmixVal', 'imCutVal']) {
-  $(id).oninput = sliderText;
-  try { const v = localStorage.getItem('gsm.' + id); if (v != null) $(id).value = v; } catch {}
-}
-$('imUnmixVal').onchange = () => { try { localStorage.setItem('gsm.imUnmixVal', $('imUnmixVal').value); } catch {} buildImport(); };
-$('imCutVal').onchange = async () => {
-  try { localStorage.setItem('gsm.imCutVal', $('imCutVal').value); } catch {}
-  // alle Rahmen mit der neuen Stärke neu freistellen, Rahmen und Zuordnung bleiben
-  if (imData?.blobs && $('imMode').value !== 'raster') {
-    ensureFrames();
-    for (let j = 0; j < imData.blobs.length; j++) await refreeze(j, { x: imData.blobs[j].fx, y: imData.blobs[j].fy, w: imData.blobs[j].fw, h: imData.blobs[j].fh }, true);
-  }
-  buildImport();
-};
-$('imSize').addEventListener('change', () => { $('imFixH').hidden = $('imSize').value !== 'fest'; });
-$('imFixH').onchange = () => buildImport();
-sliderText();
-['imMode', 'imSize', 'imPal', 'imOutline'].forEach((id) => ($(id).onchange = () => buildImport()));
+$('imGlobal').appendChild(sliderGroups('g'));
+['imMode', 'imSize', 'imPal'].forEach((id) => ($(id).onchange = () => buildImport()));
 
 // ---------- Bereinigung verlustbehafteter Bilder (JPG, Bilder ohne Alpha) ----------
 async function decodeOther(file) {

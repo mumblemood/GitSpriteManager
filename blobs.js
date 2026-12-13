@@ -485,6 +485,17 @@
       for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (mask[y * b.w + x] && !edge[y * b.w + x] && t++ % step === 0) { const i = at(x, y); if (!nearBg(d[i], d[i + 1], d[i + 2])) samples.push([d[i], d[i + 1], d[i + 2]]); }
       pal = kmeans(samples, opt.colors || 32);
     }
+    // Farbkorrektur auf der Palette (bleibt dadurch pixelgenau): Helligkeit, Kontrast, Sättigung
+    let outPal = pal;
+    if (opt.adjust) {
+      const { bright = 0, contrast = 1, sat = 1 } = opt.adjust;
+      outPal = pal.map(([r, g, bl]) => {
+        const l = 0.299 * r + 0.587 * g + 0.114 * bl;
+        let c = [r, g, bl].map((v) => l + (v - l) * sat);
+        c = c.map((v) => (v - 128) * contrast + 128 + bright);
+        return c.map((v) => Math.max(0, Math.min(255, Math.round(v))));
+      });
+    }
     const near = new Map();
     const idx = (i) => {
       const key = (d[i] >> 2) << 12 | (d[i + 1] >> 2) << 6 | d[i + 2] >> 2;
@@ -517,15 +528,19 @@
       let bk = 0; for (let k = 1; k < pal.length; k++) if (votes[k] > votes[bk]) bk = k;
       if (!(votes[bk] > 0)) continue;
       const o = ((dy + ty) * tw + dx + tx) * 4;
-      O[o] = pal[bk][0]; O[o + 1] = pal[bk][1]; O[o + 2] = pal[bk][2]; O[o + 3] = 255;
+      O[o] = outPal[bk][0]; O[o + 1] = outPal[bk][1]; O[o + 2] = outPal[bk][2]; O[o + 3] = 255;
     }
     if (opt.outline) {
       const src = O.slice();
       for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) {
         const o = (y * tw + x) * 4;
         if (src[o + 3]) continue;
-        const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([ax, ay]) => { const nx = x + ax, ny = y + ay; return nx >= 0 && ny >= 0 && nx < tw && ny < th && src[(ny * tw + nx) * 4 + 3]; });
-        if (nb) { O[o] = opt.outline[0]; O[o + 1] = opt.outline[1]; O[o + 2] = opt.outline[2]; O[o + 3] = 255; }
+        const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([ax, ay]) => { const nx = x + ax, ny = y + ay; return nx >= 0 && ny >= 0 && nx < tw && ny < th && src[(ny * tw + nx) * 4 + 3] ? (ny * tw + nx) * 4 : -1; }).find((v) => v >= 0);
+        if (nb === undefined) continue;
+        // Umrissfarbe: Nachbarfarbe, je nach Stärke Richtung Dunkelviolett gezogen (selektiver Umriss)
+        const m = opt.outlineMix ?? 1;
+        for (let c = 0; c < 3; c++) O[o + c] = Math.round(src[nb + c] * (1 - m) + opt.outline[c] * m);
+        O[o + 3] = 255;
       }
     }
     if (opt.trim) { const bb = root.PNG.bbox(out); if (bb) return root.PNG.crop(out, bb.x, bb.y, bb.w, bb.h); }

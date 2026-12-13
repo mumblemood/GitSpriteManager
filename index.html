@@ -113,11 +113,22 @@ dialog.full .rev{max-height:none;overflow:visible}
 .fbtns{position:absolute;display:flex;flex-direction:column;gap:4px;z-index:2}
 .fbtns button{background:#1d3b27;border:1px solid #7ed99a;color:#7ed99a}
 .fbtns button.danger{background:#3b1d22;border-color:var(--red);color:var(--red)}
-.fitpanel{position:absolute;left:8px;bottom:8px;width:min(300px,calc(100% - 16px));background:#14121ce8;border:1px solid #7ed99a;border-radius:10px;padding:8px 12px 10px;z-index:3}
+.fitpanel{position:absolute;left:8px;bottom:8px;width:min(300px,calc(100% - 16px));background:#14121c;border:1px solid #7ed99a;border-radius:10px;padding:8px 12px 10px;z-index:3}
 .fitpanel .fph{display:flex;align-items:center;justify-content:space-between;color:#7ed99a}
 .fitpanel .fph button{width:30px;height:30px;padding:0}
 .fitpanel label{margin:6px 0 0;font-size:12px}.fitpanel label span{color:var(--ink);float:right}
 .stage:not(.full) .fitpanel{position:static;width:auto;border-radius:0 0 10px 10px;border-width:1px 0 0}.fpprev{display:flex;align-items:flex-end;gap:8px;justify-content:center;padding:6px;border-radius:8px;margin-top:4px;min-height:40px}.fpprev img{image-rendering:pixelated}.fpprev span{font-size:11px;color:var(--ink);background:#14121ccc;padding:1px 4px;border-radius:4px}.fitpanel input[type=range]{width:100%;margin:2px 0}
+.sgroups{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 18px}
+.sgroup .sgh{font-size:12px;color:var(--gold);margin:8px 0 2px;text-transform:uppercase;letter-spacing:.05em}
+.srow{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:0 8px;margin:4px 0}
+.srow .slabel{background:none;border:0;padding:2px 0;color:var(--ink);font-size:13px;text-align:left;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+.srow .sval{font-size:12px;color:var(--mute);text-align:right}
+.srow input{grid-column:1/3;width:100%;margin:2px 0}
+.srow.grey{opacity:.45}.srow.grey .slabel{text-decoration:none;cursor:default}
+.fprow{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:13px}.fprow label{margin:0;white-space:nowrap}.fprow select{flex:1;margin:0}.fprow input{width:80px;margin:0}
+.stage .missing{padding:6px 10px;margin:0;background:#1a1726}
+.stage.full .missing{position:absolute;left:8px;top:8px;max-width:calc(100% - 260px);border-radius:10px;background:#14121ce0}
+.stage.full .fitpanel{max-height:calc(100% - 70px);overflow-y:auto}
 dialog::backdrop{background:#07060bcc}
 dialog form,dialog .in{padding:20px 22px}
 dialog h2{font-size:24px;color:var(--gold);margin-bottom:8px}
@@ -256,12 +267,10 @@ dialog .note{font-size:13px;color:var(--mute)}
   <div class="settings">
     <div><label for="imMode">Lesart</label><select id="imMode"><option value="rahmen">Figuren erkennen (Bild von der KI)</option><option value="raster">Pixelgenau nach Manifest (unbearbeitetes PNG)</option></select></div>
     <div class="only-free"><label for="imSize">Figurenhöhe</label><div class="hrow"><select id="imSize"><option value="ziel">Nach Größentabelle (Rasse × Alter)</option><option value="orig">Wie das alte Sprite</option><option value="fest">Feste Höhe für alle</option></select><input type="number" id="imFixH" min="4" max="512" value="50" hidden aria-label="Feste Höhe in Pixeln"></div></div>
-    <div class="only-free slider"><label for="imCutVal">Freistellen</label><input type="range" id="imCutVal" min="0" max="100" step="5" value="50"><span class="hint" id="imCutTxt"></span></div>
-    <div class="only-free slider"><label for="imUnmixVal">JPG-Randsäume</label><input type="range" id="imUnmixVal" min="0" max="100" step="5" value="35"><span class="hint" id="imUnmixTxt"></span></div>
   </div>
+  <details class="opts only-free" open><summary>Allgemeine Regler (für alle Figuren)</summary><div id="imGlobal"></div></details>
   <details class="opts"><summary>Weitere Einstellungen</summary>
     <div class="only-free"><label for="imPal">Farben</label><select id="imPal"><option value="neu">Aus dem neuen Bild (32 Farben)</option><option value="orig">Palette des alten Sprites</option></select></div>
-    <label class="row only-free"><input type="checkbox" id="imOutline"> Dunklen 1-px-Umriss ergänzen</label>
     <label class="row only-raster"><input type="checkbox" id="imClean"> Bild bereinigen (für JPG oder Bilder ohne Transparenz): Hintergrund entfernen, Farben auf die Originalpalette setzen</label>
     <label class="row only-raster"><input type="checkbox" id="imGrow"> Größenänderung erlauben: Inhalt, der über den alten Rand hinaus in die Zelle reicht, vergrößert das Sprite</label>
   </details>
@@ -269,17 +278,14 @@ dialog .note{font-size:13px;color:var(--mute)}
     <div class="stage" id="imStage">
       <canvas id="imCanvas"></canvas>
       <div class="ztools"><button type="button" id="imZoomOut" title="Verkleinern" aria-label="Verkleinern">−</button><span id="imZoomTxt">100 %</span><button type="button" id="imZoomIn" title="Vergrößern" aria-label="Vergrößern">+</button><button type="button" id="imZoomReset" title="Ganzes Bild" aria-label="Ganzes Bild"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 12h6M12 9v6"/></svg></button><button type="button" id="imFull" title="Vollbild" aria-label="Vollbild"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
-      <div class="fitpanel" id="imFitPanel" hidden>
-        <div class="fph"><b>Einpassen</b><button type="button" id="fpClose" aria-label="Schließen" title="Schließen">✕</button></div>
-        <div class="fpprev check" id="fpPrev"></div>
-        <label for="fpTol">Toleranz <span id="fpTolTxt"></span></label><input type="range" id="fpTol" min="0" max="100" step="5" value="50">
-        <label for="fpParts">Kleine Teile mitnehmen <span id="fpPartsTxt"></span></label><input type="range" id="fpParts" min="0" max="100" step="5" value="50">
-        <label for="fpPad">Abstand zum Rahmen <span id="fpPadTxt"></span></label><input type="range" id="fpPad" min="0" max="100" step="5" value="15">
-      </div>
       <div class="fbtns" id="imFrameBtns" hidden><button type="button" id="imFitBtn" title="Einpassen: Rahmen an die Umrisse der Figur anpassen" aria-label="Einpassen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 8V3h5M21 8V3h-5M3 16v5h5M21 16v5h-5"/><rect x="8" y="7" width="8" height="10" rx="1"/></svg></button><button type="button" id="imDelBtn" class="danger" title="Rahmen löschen" aria-label="Rahmen löschen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></div>
+      <div class="edbar missing" id="imMissing"></div>
+      <div class="fitpanel" id="imFitPanel" hidden>
+        <div class="fph"><b id="fpTitle"></b><button type="button" id="fpClose" aria-label="Auswahl aufheben" title="Auswahl aufheben">✕</button></div>
+        <div id="fpBody"></div>
+      </div>
     </div>
-    <div class="edbar" id="imSel"></div>
-    <div class="edbar missing" id="imMissing"></div>
+    <p class="hint" id="imHint">Rahmen antippen, um ihn zu verschieben, an den grünen Punkten zu vergrößern und die Regler nur für diese Figur einzustellen. Zoomen mit zwei Fingern oder Strg + Mausrad.</p>
     <p class="note">Gold: zugeordnete Figur, gestrichelt: freie Figur, grün: gewählter Rahmen. Nach dem Verschieben oder Vergrößern wird die Figur im Rahmen neu freigestellt.</p>
   </div>
   <div class="rev" id="imList"></div>

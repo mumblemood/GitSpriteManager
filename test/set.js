@@ -1,0 +1,35 @@
+const puppeteer=require('puppeteer-core');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{
+ const vw=+(process.argv[2]||1300),vh=+(process.argv[3]||1000);
+ const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox'],headless:'new'});
+ const p=await b.newPage();await p.setViewport({width:vw,height:vh});const errs=[];p.on('pageerror',e=>errs.push(e.message));
+ await p.evaluateOnNewDocument(()=>{window.GSM_API='http://localhost:8765';localStorage.setItem('gsm.cfg',JSON.stringify({owner:'mumblemood',repo:'Crownfall',branch:'main',root:'packs/beispiel_pack',remember:true}));localStorage.setItem('gsm.token','x')});
+ await p.goto('http://localhost:8765/app/index.html');await p.waitForFunction(()=>GSM.S.head,{timeout:30000});
+ await p.click('#btnImport');await p.waitForSelector('#dlgPick[open]');
+ await (await p.$('#filePng')).uploadFile('/tmp/nb/out.jpg');await (await p.$('#fileJson')).uploadFile('/tmp/nb/man.json');await sleep(200);
+ await p.click('#pkGo');await p.waitForSelector('#dlgImport[open]',{timeout:30000});await sleep(1500);
+ await p.screenshot({path:`/tmp/set_${vw}_0.png`,fullPage:false});
+ const cols=(k)=>p.evaluate(k=>{const im=GSM.imData.rows[k].img;const s=new Set();let n=0;for(let i=0;i<im.data.length;i+=4)if(im.data[i+3]){n++;s.add(im.data[i]<<16|im.data[i+1]<<8|im.data[i+2])}return {colors:s.size,px:n,size:im.width+'x'+im.height}},k);
+ const setG=async(id,v,scope='#imGlobal')=>{await p.$eval(`${scope} .srow[data-id=${id}] input`,(e,v)=>{e.value=v;e.dispatchEvent(new Event('input'))},v);await sleep(2500)};
+ console.log('grey global',await p.$$eval('#imGlobal .srow',es=>es.map(e=>e.dataset.id+':'+e.classList.contains('grey')).join(' ')));
+ console.log('k2 before',JSON.stringify(await cols(2)),'k3',JSON.stringify(await cols(3)));
+ await setG('colors','40');console.log('global colors 40',JSON.stringify(await cols(2)),JSON.stringify(await cols(3)),await p.$eval('#imGlobal .srow[data-id=colors]',e=>e.className+' '+e.innerText.replace(/\n/g,' ')));
+ // select figure k=2
+ const cv=await p.$('#imCanvas');await cv.scrollIntoView();
+ const at=async(x,y)=>{const bb=await cv.boundingBox();const c=await p.evaluate(()=>({...GSM.imData.cam,W:document.querySelector('#imCanvas').width}));const k=bb.width/c.W;return [bb.x+(x-c.x)*c.s*k,bb.y+(y-c.y)*c.s*k]};
+ const B=await p.evaluate(()=>{const d=GSM.imData,b=d.blobs[d.assign[2]];return [b.fx,b.fy,b.fw,b.fh]});
+ await p.mouse.click(...await at(B[0]+B[2]/2,B[1]+B[3]/2));await sleep(500);
+ console.log('panel',await p.evaluate(()=>!document.querySelector('#imFitPanel').hidden),await p.$eval('#fpTitle',e=>e.textContent),await p.$$eval('#fpBody .srow',es=>es.map(e=>e.dataset.id+':'+e.classList.contains('grey')).join(' ')));
+ await setG('colors','100','#fpBody');console.log('fig colors 100',JSON.stringify(await cols(2)),'other',JSON.stringify(await cols(3)));
+ await setG('outline','100','#fpBody');console.log('fig outline',JSON.stringify(await cols(2)));
+ await setG('sat','0','#fpBody');console.log('fig sat0',JSON.stringify(await cols(2)));
+ console.log('fig grey',await p.$$eval('#fpBody .srow',es=>es.map(e=>e.dataset.id+':'+e.classList.contains('grey')).join(' ')));
+ await p.click('#fpBody .srow[data-id=colors] .slabel');await sleep(2500);console.log('reset colors',JSON.stringify(await cols(2)),await p.$eval('#fpBody .srow[data-id=colors]',e=>e.className));
+ await setG('cut','0','#fpBody');console.log('fig cut0',JSON.stringify(await cols(2)));
+ await setG('fitPad','0','#fpBody');console.log('fig pad0',JSON.stringify(await p.evaluate(()=>{const d=GSM.imData,b=d.blobs[d.assign[2]];return [b.fx,b.fy,b.fw,b.fh,b.x,b.y,b.w,b.h]})));
+ await (await p.$('#imStage')).screenshot({path:`/tmp/set_${vw}_1.png`});
+ await p.click('#imFull');await sleep(800);await p.screenshot({path:`/tmp/set_${vw}_2.png`});await p.click('#imFull');await sleep(500);
+ await p.click('#imGlobal .srow[data-id=colors] .slabel');await sleep(2000);console.log('global reset',await p.$eval('#imGlobal .srow[data-id=colors]',e=>e.className));
+ console.log('errors',errs);await b.close();
+})().catch(e=>{console.error('FAIL',e);process.exit(1)});

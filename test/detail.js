@@ -1,0 +1,31 @@
+const puppeteer=require('puppeteer-core');const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{
+ const vw=+(process.argv[2]||1300),vh=+(process.argv[3]||900);
+ const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox'],headless:'new'});
+ const p=await b.newPage();await p.setViewport({width:vw,height:vh});const errs=[];p.on('pageerror',e=>errs.push(e.message));
+ await p.evaluateOnNewDocument(()=>{window.GSM_API='http://localhost:8765';localStorage.setItem('gsm.cfg',JSON.stringify({owner:'mumblemood',repo:'Crownfall',branch:'main',root:'packs/beispiel_pack',remember:true}));localStorage.setItem('gsm.token','x')});
+ await p.goto('http://localhost:8765/app/index.html');await p.waitForFunction(()=>GSM.S.head,{timeout:30000});
+ await p.evaluate(()=>{const b=[...document.querySelectorAll('#folders button')].find(b=>b.dataset.dir.endsWith('/figuren'));b.click()});await sleep(800);
+ await (await p.$$('#grid .card'))[5].click();await sleep(800);
+ const box=async()=>p.evaluate(()=>{const r=document.querySelector('.dtop').getBoundingClientRect(),d=document.querySelector('#detail').getBoundingClientRect();return {top:r.top,h:r.height,dw:d.width,dh:d.height}});
+ console.log('detail',await box());
+ await p.screenshot({path:`/tmp/det_${vw}_a.png`});
+ await p.evaluate(()=>document.querySelector('#detail').scrollTop=600);await sleep(200);
+ console.log('after scroll',await box());await p.screenshot({path:`/tmp/det_${vw}_b.png`});
+ await p.click('#dDone');await sleep(200);console.log('done',await p.evaluate(()=>GSM.desc(GSM.S.focus).ueberarbeitet));
+ console.log('hit',await p.evaluate(()=>{const r=document.querySelector('#dBack').getBoundingClientRect();const e=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return e.id+' '+e.className+' '+(typeof document.querySelector('#dBack').onclick)}));await p.click('#dBack');await sleep(300);console.log('closed',await p.$eval('#detail',e=>e.classList.contains('open')));
+ // import
+ await p.click('#btnImport');await p.waitForSelector('#dlgPick[open]');
+ await (await p.$('#filePng')).uploadFile('/tmp/nb/out.jpg');await (await p.$('#fileJson')).uploadFile('/tmp/nb/man.json');await sleep(200);
+ await p.click('#pkGo');await p.waitForSelector('#dlgImport[open]',{timeout:30000});await sleep(2500);
+ const st=()=>p.$$eval('#imList .it',es=>es.map(e=>(e.querySelector('input[data-i]').checked?'A':'-')+(e.querySelector('input[data-done]')?.checked?'D':'-')).join(' '));
+ console.log('rows',await st());
+ const its=await p.$$('#imList .it');await (await its[1].$('input[data-done]')).click();await (await its[2].$('input[data-i]')).click();await sleep(200);
+ console.log('rows2',await st());
+ await (await its[0].$('label.donetog')).screenshot({path:'/tmp/det_imrow.png'}).catch(()=>{});
+ await its[0].screenshot({path:'/tmp/det_imrow.png'});
+ const paths=await p.$$eval('#imList .it b',e=>e.slice(0,3).map(x=>x.textContent));
+ await p.click('#imGo');await sleep(500);
+ console.log(await p.evaluate(ps=>ps.map(x=>x.split('/').pop()+':'+GSM.desc(x).ueberarbeitet+':'+GSM.S.pendImg.has(x)),paths));
+ console.log('errors',errs);await b.close();
+})().catch(e=>{console.error('FAIL',e);process.exit(1)});

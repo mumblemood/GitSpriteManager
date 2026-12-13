@@ -76,7 +76,9 @@ Hintergrundreste innerhalb der Figur (eingeschlossene Flächen, Schatten in Hint
 
 ## Filter, Optionen, Backup
 
-- **Überarbeitet:** Jede Karte hat oben rechts einen Haken (antippen schaltet um), dazu ein Häkchen in der Detailansicht. Er wird als `"ueberarbeitet": true` in `sprites.meta.json` gespeichert und kommt mit ins Backup. Der Filter „Alle Stände / Offen / Überarbeitet“ zeigt nur offene oder fertige Sprites; die Ordnerliste zeigt „überarbeitet/alle ✓“.
+- **Detailansicht:** öffnet im Vollbild; die Leiste mit „← Zurück“, Name und „Überarbeitet“ bleibt oben stehen, der Rest scrollt.
+
+- **Überarbeitet:** Jede Karte hat oben rechts einen Haken (antippen schaltet um), dazu der grüne Schalter oben rechts in der Detailansicht. Beim Import und bei „Mit Reglern bearbeiten“ ist er für jedes übernommene Sprite vorausgewählt und lässt sich in der Liste unten je Sprite abwählen. Er wird als `"ueberarbeitet": true` in `sprites.meta.json` gespeichert und kommt mit ins Backup. Der Filter „Alle Stände / Offen / Überarbeitet“ zeigt nur offene oder fertige Sprites; die Ordnerliste zeigt „überarbeitet/alle ✓“.
 
 - **Gebiet und Rolle:** Links unter der Suche. Gebiete kommen aus den Ordnern unter `gebiete/` und aus `data/prototyp.json` (Personen mit `gebiet` und `bild`/`portraet`); Rollen sind die Gruppen (`fraktion`: Stadt, Dorf, Feind, Diener, Kult, Wache) und Titel der Personen. Die Suche findet auch Namen und Titel der Personen.
 - **Optionen (☰ oben rechts):** Verbindung, Figurengrößen, Backup als ZIP (aktueller Ordner, aktuelle Ansicht oder alles; mit sprites.meta.json je Ordner, ungespeicherte Änderungen inklusive; nach dem Laden auf „ZIP speichern“ tippen, weil Browser einen automatischen Download nach längerem Laden blockieren) und Backup (ZIP) einspielen (abweichende Bilder und Beschreibungen landen unter „Änderungen“).

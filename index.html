@@ -42,7 +42,7 @@ header .repo b{color:var(--ink);font-weight:600}
 .pill{background:var(--gold);color:#1d1408;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:700;margin-left:6px}
 
 /* Aufbau */
-.app{display:grid;grid-template-columns:270px minmax(0,1fr) 330px;height:calc(100% - 60px)}
+.app{display:grid;grid-template-columns:270px minmax(0,1fr);height:calc(100% - 60px)}
 aside{border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;overflow:hidden}
 aside .tools{padding:12px;border-bottom:1px solid var(--line)}
 .folders{overflow:auto;padding:6px 0;flex:1}
@@ -76,9 +76,18 @@ main{display:flex;flex-direction:column;overflow:hidden}
 .more{grid-column:1/-1;justify-self:center}
 
 /* Details */
-.detail{border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:16px}
+.detail{display:none;background:var(--panel)}
+.detail.open{display:block;position:fixed;inset:0;z-index:30;overflow:auto;overscroll-behavior:contain}
+.dtop{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);box-shadow:0 6px 16px #0006}
+.dtop .back{margin:0;flex:none}.dtop .dname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px}
+.donetog{display:inline-flex;align-items:center;gap:8px;margin:0;padding:7px 14px;border:2px solid var(--green);border-radius:999px;color:var(--green);font-weight:600;cursor:pointer;flex:none;white-space:nowrap}
+.donetog input{width:20px;height:20px;margin:0;accent-color:var(--green)}
+.donetog:has(input:checked){background:var(--green);color:#10131a}
+.donetog.small{padding:3px 10px;font-size:12px;border-width:1px;margin-top:6px}.donetog.small input{width:16px;height:16px}
+.donetog:has(input:disabled){opacity:.4}
+.dbody{padding:16px;max-width:900px;margin:0 auto}
 .detail .big{border-radius:10px;min-height:180px;display:flex;align-items:center;justify-content:center;padding:12px;margin-bottom:12px}
-.detail .big img{max-width:100%;max-height:260px}
+.detail .big img{max-width:100%;max-height:50vh}
 .detail .path{font-size:12px;color:var(--mute);word-break:break-all}
 .detail h2{font-size:22px;margin:4px 0}
 .zoom{display:flex;gap:4px;margin-top:6px}
@@ -182,8 +191,8 @@ dialog .note{font-size:13px;color:var(--mute)}
 .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:24px 0;text-align:left}
 .steps div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;font-size:13px;color:var(--mute)}
 .steps b{display:block;color:var(--ink);font-size:14px;margin-bottom:4px}
-@media(max-width:1100px){.app{grid-template-columns:230px minmax(0,1fr)}.detail{display:none}.detail.open{display:block;position:fixed;right:0;top:60px;bottom:0;width:min(360px,100vw);z-index:5;box-shadow:-10px 0 30px #0008}}
-@media(max-width:700px){header{gap:8px;padding:0 10px}header h1{font-size:18px;white-space:nowrap}header button{padding:6px 10px}.detail.open{width:100vw}body{overflow:auto}.app{grid-template-columns:1fr;height:auto}aside{max-height:40vh}.grid{overflow:visible}.steps{grid-template-columns:1fr}header .repo{display:none}}
+@media(max-width:1100px){.app{grid-template-columns:230px minmax(0,1fr)}}
+@media(max-width:700px){header{gap:8px;padding:0 10px}header h1{font-size:18px;white-space:nowrap}header button{padding:6px 10px}body{overflow:auto}.app{grid-template-columns:1fr;height:auto}aside{max-height:40vh}.grid{overflow:visible}.steps{grid-template-columns:1fr}header .repo{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>

@@ -3,7 +3,7 @@
 {
 'use strict';
 
-const VERSION = '2026-12-13k';
+const VERSION = '2026-12-13l';
 const META = 'sprites.meta.json';
 const META_FORMAT = 'gitspritemanager-meta/1';
 const SHEET_FORMAT = 'gitspritesheet/1';
@@ -390,7 +390,8 @@ async function renderDetail() {
   const s = S.focus && S.sprites.get(S.focus);
   if (!s) { el.innerHTML = '<div class="empty">Wähle ein Sprite, um es anzusehen und zu beschreiben.</div>'; return; }
   const d = desc(s.path);
-  el.innerHTML = `<button class="back" id="dBack" aria-label="Detailansicht schließen">← Zurück</button><div class="big check"><img class="px" id="dImg" alt=""></div>
+  el.innerHTML = `<div class="dtop"><button class="back" id="dBack" aria-label="Detailansicht schließen">← Zurück</button><b class="dname" title="${esc(s.path)}">${esc(s.name)}</b>
+    <label class="donetog"><input type="checkbox" id="dDone" ${d.ueberarbeitet ? 'checked' : ''}> Überarbeitet</label></div><div class="dbody"><div class="big check"><img class="px" id="dImg" alt=""></div>
     <div class="zoom" role="group" aria-label="Zoom">${[0, 1, 2, 4, 8].map((z) => `<button data-z="${z}" class="${z === zoom ? 'primary' : ''}">${z ? z + '×' : 'Einpassen'}</button>`).join('')}</div>
     <h2>${esc(s.name)}</h2><div class="path">${esc(s.path)}</div><div class="path" id="dSize"></div>
     <label for="dDesc">Beschreibung</label><textarea id="dDesc" placeholder="Was zeigt das Bild, wofür wird es benutzt?">${esc(d.beschreibung)}</textarea>
@@ -399,17 +400,16 @@ async function renderDetail() {
       <div><label for="dRasse">Rasse</label><select id="dRasse">${RASSEN.map(([k, n]) => `<option value="${k}" ${k === fi.rasse ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div><label for="dAlter">Alter</label><select id="dAlter">${ALTER.map(([k, n]) => `<option value="${k}" ${k === fi.alter ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
       <p class="path" id="dZiel">${fi.hoehe ? `Zielhöhe ${fi.hoehe} px` : 'Keine feste Größe'}${d.rasse && d.alter ? '' : ' · aus dem Dateinamen vorgeschlagen'} · <a href="#" id="dSizes" style="color:var(--gold)">Größentabelle</a></p>`; })() : ''}
-    <label class="row done"><input type="checkbox" id="dDone" ${d.ueberarbeitet ? 'checked' : ''}> Überarbeitet</label>
     <label class="row"><input type="checkbox" id="dPick" ${S.picked.has(s.path) ? 'checked' : ''}> Für das Sheet auswählen</label>
     <button id="dEdit">Mit Reglern bearbeiten</button>
-    ${S.pendImg.has(s.path) || S.pendMeta.has(s.path) ? '<div class="pending"><p>Dieses Sprite hat ungespeicherte Änderungen.</p><button id="dRevert">Änderungen verwerfen</button></div>' : ''}`;
+    ${S.pendImg.has(s.path) || S.pendMeta.has(s.path) ? '<div class="pending"><p>Dieses Sprite hat ungespeicherte Änderungen.</p><button id="dRevert">Änderungen verwerfen</button></div>' : ''}</div>`;
   const im = $('dImg');
   const pend = S.pendImg.get(s.path);
   im.onload = () => {
     const fi = isFigure(s.path) ? figInfo(s.path) : null;
     $('dSize').textContent = im.naturalWidth + ' × ' + im.naturalHeight + ' px' + (fi?.hoehe && Math.abs(im.naturalHeight - fi.hoehe) > 2 ? ` · weicht von der Zielhöhe ${fi.hoehe} px ab` : '');
     if (zoom) { im.style.width = im.naturalWidth * zoom + 'px'; im.style.maxWidth = 'none'; im.style.maxHeight = 'none'; im.parentElement.style.overflow = 'auto'; }
-    else { im.style.width = Math.min(im.naturalWidth * 8, 290) + 'px'; }
+    else { im.style.width = Math.min(im.naturalWidth * 10, 600) + "px"; }
   };
   try { im.src = pend ? (pend.url ||= await imgUrl(pend.img)) : await blobUrl(s.sha); } catch (e) { status(e.message, 'err'); }
   const upd = () => {
@@ -793,7 +793,7 @@ function importDesc(sp) {
   const keep = (v, saved, guess) => (v && (saved || v !== guess) ? v : saved || '');
   return {
     beschreibung: (sp.beschreibung || '').trim(), tags: (sp.tags || []).map(String).map((t) => t.trim()).filter(Boolean),
-    rasse: keep(sp.rasse, old.rasse, guessRace(sp.pfad)), alter: keep(sp.alter, old.alter, guessAge(sp.pfad)),
+    rasse: keep(sp.rasse, old.rasse, guessRace(sp.pfad)), alter: keep(sp.alter, old.alter, guessAge(sp.pfad)), ueberarbeitet: old.ueberarbeitet,
   };
 }
 
@@ -1045,17 +1045,21 @@ async function buildImport() {
   $('imList').innerHTML = list.map((r, k) => {
     const i = rows.indexOf(r);
     const what = [r.imgChanged && 'Bild', r.descChanged && 'Beschreibung'].filter(Boolean).join(' + ');
-    return `<div class="it"><input type="checkbox" data-i="${i}" ${r.error ? 'disabled' : (r.imgChanged || r.descChanged) ? 'checked' : ''} aria-label="übernehmen">
+    const on = !r.error && (r.imgChanged || r.descChanged);
+    return `<div class="it"><input type="checkbox" data-i="${i}" ${r.error ? 'disabled' : on ? 'checked' : ''} aria-label="übernehmen">
       <div class="pv check">${urls[k][0] ? `<img class="px" src="${urls[k][0]}" alt="vorher">` : ''}</div><span>→</span>
       <div class="pv check">${urls[k][1] ? `<img class="px" src="${urls[k][1]}" alt="nachher">` : ''}</div>
       <div class="t"><b>${esc(r.path)}</b>${r.error ? `<span class="w">Fehler: ${esc(r.error)}</span>` : `<span>${esc(what || 'unverändert')}</span>`}
       ${r.notes.map((n) => `<br><span class="w">${esc(n)}</span>`).join('')}
-      ${r.descChanged ? `<span class="old ds">${esc(r.oldDesc.beschreibung || '(leer)')}</span><span class="ds" title="${esc(r.desc.beschreibung)}">${esc(r.desc.beschreibung || '(leer)')}${r.desc.tags.length ? ' · ' + esc(r.desc.tags.join(', ')) : ''}</span>` : ''}</div></div>`;
+      ${r.descChanged ? `<span class="old ds">${esc(r.oldDesc.beschreibung || '(leer)')}</span><span class="ds" title="${esc(r.desc.beschreibung)}">${esc(r.desc.beschreibung || '(leer)')}${r.desc.tags.length ? ' · ' + esc(r.desc.tags.join(', ')) : ''}</span>` : ''}
+      ${r.error ? '' : `<label class="donetog small"><input type="checkbox" data-done="${i}" ${on ? 'checked' : 'disabled'}> Überarbeitet</label>`}</div></div>`;
   }).join('') || '<div class="empty">Keine Änderungen gegenüber dem Repo gefunden.</div>';
+  // „Überarbeitet“ gilt nur für Sprites, die übernommen werden: folgt dem Übernehmen-Haken
+  $('imList').querySelectorAll('input[data-i]').forEach((cb) => (cb.onchange = () => { const d = $('imList').querySelector(`input[data-done="${cb.dataset.i}"]`); if (d) { d.disabled = !cb.checked; d.checked = cb.checked; } }));
   $('imGo').disabled = !changed.length;
   // Zeile antippen: Rahmen der Figur im Bild wählen
   if (free) $('imList').querySelectorAll('.it').forEach((el) => (el.onclick = (e) => {
-    if (e.target.matches('input')) return;
+    if (e.target.closest('input, label')) return;
     const r = rows[+el.querySelector('input').dataset.i];
     if (r.blob >= 0) { imData.sel = r.blob; imData.pend = null; } else { imData.pend = r.k; imData.sel = null; }
     drawManual(); $('imCanvas').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -1507,6 +1511,8 @@ $('imGo').onclick = async () => {
       if (r.isNew && !S.sprites.has(r.path)) S.sprites.set(r.path, { path: r.path, sha: null, dir: dirOf(r.path), name: baseOf(r.path), isNew: true });
     }
     if (r.descChanged) setDesc(r.path, r.desc);
+    const dn = $('imList').querySelector(`input[data-done="${cb.dataset.i}"]`);
+    if (dn) setDesc(r.path, { ueberarbeitet: dn.checked });
     n++;
   }
   $('dlgImport').close();
